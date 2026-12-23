@@ -91,6 +91,8 @@ function stampDoc(prev, d, por) {
   return d;
 }
 function mergeDocs(loc, rem) {
+  const ep = Math.max(loc.epoch || 0, rem.epoch || 0);
+  if (ep) { const lim = (d) => { if ((d.epoch || 0) >= ep) return d; const o = Object.assign({}, d); ARR.forEach((k) => { o[k] = (d[k] || []).filter((x) => (x._u || 0) >= ep); }); return o; }; loc = lim(loc); rem = lim(rem); }
   const out = JSON.parse(JSON.stringify(loc)), del = Object.assign({}, rem.del || {});
   Object.entries(loc.del || {}).forEach(([id, t]) => { if (!(del[id] >= t)) del[id] = t; });
   ARR.forEach((k) => {
@@ -102,6 +104,7 @@ function mergeDocs(loc, rem) {
   });
   if ((rem.su || 0) > (loc.su || 0) || (!loc.su && !rem.su && (rem.updatedAt || 0) > (loc.updatedAt || 0))) { SCAL.forEach((k) => { out[k] = JSON.parse(JSON.stringify(rem[k] === undefined ? null : rem[k])); }); out.su = rem.su; }
   const cut = Date.now() - 120 * 864e5; Object.keys(del).forEach((id) => { if (del[id] < cut) delete del[id]; });
+  if (ep) out.epoch = ep;
   out.del = del; out.updatedAt = Math.max(loc.updatedAt || 0, rem.updatedAt || 0);
   return normalize(out);
 }
@@ -419,7 +422,7 @@ class App extends Component {
         const D = this.state.data, P = D.personas || [], h = this.state.home || {}, yo = this.myNameUser(), otro = h.role === 'member' ? D.perfil.nombre : ((h.members || [])[0] || {}).nombre;
         const L = P.length ? P : [yo, otro].filter(Boolean).length ? [yo, otro].filter(Boolean) : [D.perfil.nombre];
         return { p1: L[0] || '', p2: L[1] || '', quien: D.prefs.quien || (L.includes(yo) ? yo : '') };
-      })(), fijos: { nombre: '', tipo: 'vivienda', monto: '', dia: '', quien: 'todos' }, sueldos: this.sueldoForm(mesDe(new Date())), pagarFijo: {}, controles: { nombre: '', cat: 'todo', limite: '', quien: 'todos', periodo: 'm' }, datos: {}, ahorro: { monto: '', destino: '', nota: '' }, meta: { metaMensual: this.state.data.metaMensual ? String(this.state.data.metaMensual) : '' }, seguridad: { pin: '', pin2: '', pinOld: '' },
+      })(), fijos: { nombre: '', tipo: 'vivienda', monto: '', dia: '', quien: 'todos' }, sueldos: this.sueldoForm(mesDe(new Date())), pagarFijo: {}, clave: { c1: '', c2: '' }, controles: { nombre: '', cat: 'todo', limite: '', quien: 'todos', periodo: 'm' }, datos: {}, ahorro: { monto: '', destino: '', nota: '' }, meta: { metaMensual: this.state.data.metaMensual ? String(this.state.data.metaMensual) : '' }, seguridad: { pin: '', pin2: '', pinOld: '' },
       ingresos: this.incForm(qk(iso(new Date())))
     }[kind];
   }
@@ -509,6 +512,7 @@ class App extends Component {
       return this.setState({ ed: Object.assign({}, ed, { err: '', ok: 'Guardado: ' + qLabel(key) + ' = ' + fmt((nv.salario || 0) + nv.extra + nv.otro) }) });
     }
     if (k === 'seguridad') return this.secSave();
+    if (k === 'clave') return this.cambiarClave();
     if (k === 'datos') return this.cloudSubmit();
     let item;
     if (k === 'tarjetas') {
@@ -962,7 +966,22 @@ class App extends Component {
     await this.pull();
     const ed = this.state.ed;
     if (ed && ed.welcome) { this.setState({ ed: null }); this.finishWelcome(); }
+    const u = this.session && this.session.user;
+    if (u && u.user_metadata && u.user_metadata.temporal) setTimeout(() => this.openEd('clave', { firstClave: true }), 500);
     this.askQuien();
+  }
+  async cambiarClave() {
+    const ed = this.state.ed, f = ed.form, put = (o) => this.setState({ ed: Object.assign({}, this.state.ed, o) });
+    const pc = passCheck(f.c1 || '', '');
+    if (!pc.ok) return put({ err: 'La clave necesita ' + pc.missing.join(', ') + '.', ok: '' });
+    if (f.c1 !== f.c2) return put({ err: 'Las dos claves no son iguales.', ok: '' });
+    put({ busy: true, err: '' });
+    try {
+      const { error } = await this.sb.auth.updateUser({ password: f.c1, data: { temporal: false } });
+      if (error) return put({ busy: false, err: /different/i.test(error.message) ? 'Escribe una clave distinta a la actual.' : this.errTxt(error) });
+      if (ed.firstClave) return this.setState({ ed: null });
+      put({ busy: false, form: { c1: '', c2: '' }, ok: 'Clave cambiada.' });
+    } catch (e) { put({ busy: false, err: this.errTxt(e) }); }
   }
   authStage() {
     if (!this.sb) return 'config';
@@ -1259,6 +1278,7 @@ class App extends Component {
         { label: 'Controles de gasto', sub: (this.state.data.controles || []).length ? this.state.data.controles.length + ' activos' : 'Límites por categoría o persona', color: '#22b573', open: () => this.openEd('controles') },
         { label: 'Créditos', sub: credits.length ? credits.length + ' · cuotas ' + f(cuotaTot) + '/mes' : 'Ninguno todavía', color: '#3cc59a', open: () => this.openEd('creditos') },
         { label: 'Seguridad del teléfono', sub: lock.enabled() ? 'PIN activo' + (lock.hasBio() ? ' · huella / Face ID' : '') + ' · datos cifrados' : 'Sin bloqueo · actívalo', color: '#e5484d', open: () => this.openEd('seguridad') },
+        ...(this.session ? [{ label: 'Cambiar mi clave', sub: 'Usuario ' + userOf(this.session.user.email), color: '#5d9cec', open: () => this.openEd('clave') }] : []),
         { label: 'Nube y copia de seguridad', sub: this.syncView().title, color: '#ffc94d', open: () => this.openEd('datos') }
       ],
       th: { light: D.prefs.theme === 'light' ? 'on' : '', dark: D.prefs.theme === 'dark' ? 'on' : '', auto: D.prefs.theme === 'auto' ? 'on' : '' }, themeX: 'translateX(' + (thIdx * 100) + '%)',
@@ -1279,7 +1299,7 @@ class App extends Component {
       movOn: !!movD, movD: movD || {}, closeMov: () => this.setState({ movSel: null, movConfirm: false }),
       logoutAll: () => this.logout(true),
       pigOn: !!this.pigView(), pg: this.pigView() || {}, crOn: !!this.crView(), crv: this.crView() || {}, tjOn: !!this.tjView(), tjv: this.tjView() || {},
-      lockOn: s.locked, lk: { title: 'Mis Finanzas', msg: s.lockMsg, msgCls: s.lockErr ? 'err' : '', hasBio: lock.hasBio(), bio: () => this.unlockBio(),
+      lockOn: s.locked, lk: { title: 'Mis Finanzas', msg: s.lockMsg, msgCls: s.lockErr ? 'err' : '', hasBio: lock.hasBio(), bio: () => this.unlockBio(), olvidoTxt: s.lockOlv ? 'Toca otra vez: borra este celular y entra con tu clave' : 'Olvidé el PIN', olvido: () => { if (!this.state.lockOlv) return this.setState({ lockOlv: true }); lock.forget(); location.reload(); },
         dots: [0, 1, 2, 3, 4, 5].map((i) => ({ cls: i < s.lockPin.length ? 'on' : '' })),
         keys: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k) => ({ label: k === 'del' ? '⌫' : k, aria: k === 'del' ? 'Borrar' : (k ? 'Número ' + k : ''), cls: k === '' ? 'hide' : (k === 'del' ? 'ghost' : ''), press: () => k && this.pressKey(k) })) }
     };
@@ -1322,6 +1342,10 @@ class App extends Component {
           { id: 'ed-quien', label: '¿Quién usa este celular?', isInput: false, isChoice: true, hasHint: false, opts: names.map((n) => ({ label: n, cls: F.quien === n ? 'on' : '', pick: () => this.setEdF('quien', n) })) }],
         saveTxt: 'Guardar' });
     }
+    if (k === 'clave') return Object.assign(base, { title: ed.firstClave ? 'Pon tu propia clave' : 'Cambiar mi clave', sub: (ed.firstClave ? 'La que usaste es temporal. ' : '') + 'Usuario: ' + userOf((this.session && this.session.user.email) || ''), canClose: !ed.firstClave,
+      hasNote: true, note: 'Mínimo 8 caracteres. Deja que el celular la guarde cuando te lo pregunte, así no se pierde.', hasOk: !!ed.ok, ok: ed.ok || '',
+      fields: [fld('c1', 'Clave nueva', { type: 'password', ac: 'new-password' }), fld('c2', 'Repite la clave nueva', { type: 'password', ac: 'new-password' })], saveTxt: ed.busy ? 'Un momento…' : 'Guardar clave',
+      hasAlt: !!ed.firstClave, altTxt: 'Ahora no', alt: () => this.setState({ ed: null }) });
     if (k === 'fijos') {
       const P = D.personas || [];
       return Object.assign(base, { title: 'Vivienda y pagos fijos', sub: 'Arriendo o hipoteca, administración, luz, agua, gas, internet… Lo que se paga todos los meses.', hasList: true, listTitle: 'Todos los meses · ' + f(D.fijos.reduce((a, x) => a + x.monto, 0)),

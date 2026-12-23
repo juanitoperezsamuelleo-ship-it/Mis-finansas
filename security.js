@@ -88,6 +88,8 @@ export const lock = {
     const data = JSON.parse(td.decode(await open(dek, l.data)));
     this._ok(); return { dek, data };
   },
+  /* olvidó el PIN: borra lo guardado en este celular y cierra la sesión (la nube no se toca) */
+  forget() { Object.keys(localStorage).filter((k) => /^(mf-|sb-)/.test(k) || k === LOCK || k === FAILS).forEach((k) => localStorage.removeItem(k)); },
   disableBio() { const l = read(); if (l) { delete l.bio; write(l); } }
 };
 

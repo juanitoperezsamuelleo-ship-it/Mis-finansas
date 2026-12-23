@@ -1237,6 +1237,7 @@ ${(v.lockOn) ? html`
       ${((v.lk.keys) || []).map((ky, $index) => html`<button class=${"lk-key " + (ky.cls)} onClick=${ky.press} aria-label=${ky.aria}>${ky.label}</button>`)}
     </div>
     ${(v.lk.hasBio) ? html`<button class="lk-bio" onClick=${v.lk.bio}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 11v3M8.5 8.5A5 5 0 0 1 17 12v1M7 12a5 5 0 0 0 .5 2.2M12 5a7 7 0 0 1 7 7v1M5 12a7 7 0 0 1 3-5.7M9.5 18a8 8 0 0 0 1.5-4M14.5 17.5a11 11 0 0 0 .5-3.5"></path></svg>Usar huella / Face ID</button>` : null}
+    <button onClick=${v.lk.olvido} style="min-height: 44px; margin-top: 10px; padding: 0 12px; font-size: 14px; font-weight: 700; color: var(--apmut); background: none; border: 0; text-align: center">${v.lk.olvidoTxt}</button>
   </div>
 ` : null}
 
