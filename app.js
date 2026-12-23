@@ -90,8 +90,9 @@ function stampDoc(prev, d, por) {
   if (SCAL.some((k) => JSON.stringify(prev[k]) !== JSON.stringify(d[k]))) d.su = now;
   return d;
 }
+const DESDE = 1798064100000; // 23 dic 2026: se empezó de cero; nada anterior vuelve a subir
 function mergeDocs(loc, rem) {
-  const ep = Math.max(loc.epoch || 0, rem.epoch || 0);
+  const ep = Math.max(DESDE, loc.epoch || 0, rem.epoch || 0);
   if (ep) { const lim = (d) => { if ((d.epoch || 0) >= ep) return d; const o = Object.assign({}, d); ARR.forEach((k) => { o[k] = (d[k] || []).filter((x) => (x._u || 0) >= ep); }); return o; }; loc = lim(loc); rem = lim(rem); }
   const out = JSON.parse(JSON.stringify(loc)), del = Object.assign({}, rem.del || {});
   Object.entries(loc.del || {}).forEach(([id, t]) => { if (!(del[id] >= t)) del[id] = t; });
@@ -1268,6 +1269,7 @@ class App extends Component {
       apTitle: s.welcome ? 'Elige tu estilo' : 'Ajustes',
       apSub: s.welcome ? 'Tu app viene con 5 estilos y tema claro u oscuro. Cámbialo cuando quieras con el botón de paleta.' : 'Tus cuentas, la nube y la apariencia de la app.',
       accRows: [
+        { label: this.session ? 'Cambiar mi clave' : 'Entrar a mi cuenta', sub: this.session ? 'Usuario ' + userOf(this.session.user.email) : 'Con tu usuario y tu clave', color: '#5d9cec', open: () => this.openEd(this.session ? 'clave' : 'datos') },
         { label: 'Sueldos del mes', sub: (() => { const q = this.qIncome(qk(todayIso)); return 'Esta quincena: ' + f(q.total) + (q.est ? ' (estimado)' : ''); })(), color: '#22b573', open: () => this.openEd('sueldos') },
         { label: 'Vivienda y pagos fijos', sub: D.fijos.length ? D.fijos.length + ' · ' + f(D.fijos.reduce((a, x) => a + x.monto, 0)) + '/mes' : 'Arriendo, servicios, internet…', color: '#ee6545', open: () => this.openEd('fijos') },
         { label: 'Perfil', sub: D.perfil.nombre ? D.perfil.nombre + ' · salario estimado ' + f(D.perfil.ingresoQuincena) : 'Tu nombre y salario estimado', color: '#7a5cff', open: () => this.openEd('perfil') },
@@ -1278,7 +1280,6 @@ class App extends Component {
         { label: 'Controles de gasto', sub: (this.state.data.controles || []).length ? this.state.data.controles.length + ' activos' : 'Límites por categoría o persona', color: '#22b573', open: () => this.openEd('controles') },
         { label: 'Créditos', sub: credits.length ? credits.length + ' · cuotas ' + f(cuotaTot) + '/mes' : 'Ninguno todavía', color: '#3cc59a', open: () => this.openEd('creditos') },
         { label: 'Seguridad del teléfono', sub: lock.enabled() ? 'PIN activo' + (lock.hasBio() ? ' · huella / Face ID' : '') + ' · datos cifrados' : 'Sin bloqueo · actívalo', color: '#e5484d', open: () => this.openEd('seguridad') },
-        ...(this.session ? [{ label: 'Cambiar mi clave', sub: 'Usuario ' + userOf(this.session.user.email), color: '#5d9cec', open: () => this.openEd('clave') }] : []),
         { label: 'Nube y copia de seguridad', sub: this.syncView().title, color: '#ffc94d', open: () => this.openEd('datos') }
       ],
       th: { light: D.prefs.theme === 'light' ? 'on' : '', dark: D.prefs.theme === 'dark' ? 'on' : '', auto: D.prefs.theme === 'auto' ? 'on' : '' }, themeX: 'translateX(' + (thIdx * 100) + '%)',
@@ -1295,7 +1296,7 @@ class App extends Component {
       recs, tip: recs[0], recCount: recs.length, openAsist: () => this.openAsist(), closeAsist: () => this.setState({ asist: false }),
       asistOn: s.asist, asistLoading: s.asist && s.asistStep < 3, asistDone: s.asist && s.asistStep >= 3, asistMsg: ['Revisando tus gastos…', 'Calculando tus créditos…', 'Buscando oportunidades de ahorro…'][Math.min(2, s.asistStep)],
       edOn: !!s.ed, ed: s.ed ? this.edView(credx, cards, pigs) : {}, closeEd: () => this.closeEd(),
-      sync: this.syncView(), syncNow: () => this.pull(), logout: () => this.logout(), exportData: () => this.exportData(), importData: (e) => this.importData(e), skipCloud: () => { this.setState({ ed: null }); this.finishWelcome(); },
+      sync: this.syncView(), syncNow: () => this.pull(), openClave: () => this.openEd('clave'), logout: () => this.logout(), exportData: () => this.exportData(), importData: (e) => this.importData(e), skipCloud: () => { this.setState({ ed: null }); this.finishWelcome(); },
       movOn: !!movD, movD: movD || {}, closeMov: () => this.setState({ movSel: null, movConfirm: false }),
       logoutAll: () => this.logout(true),
       pigOn: !!this.pigView(), pg: this.pigView() || {}, crOn: !!this.crView(), crv: this.crView() || {}, tjOn: !!this.tjView(), tjv: this.tjView() || {},

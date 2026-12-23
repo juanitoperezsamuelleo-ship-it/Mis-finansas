@@ -11,7 +11,7 @@ export default function marea(v, html) {
   const inicio = () => html`<div class="scroll" key="i"><div class="mr-col">
     <header class="mr-top"><div class="g"><small>${m.saludo}</small><h1>${v.nombre}</h1></div>
       <button class="mr-rnd" onClick=${m.goDeudas} aria-label=${'Pagos pendientes: ' + m.nPend}>${ico(I.camp)}${m.hayPend ? html`<em>${m.nPend}</em>` : null}</button>
-      <button class="mr-rnd ini" onClick=${m.openAj} aria-label="Ajustes">${m.ini}</button></header>
+      <button class="mr-rnd" onClick=${m.openAj} aria-label="Ajustes"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"></path><circle cx="16" cy="7" r="2.700"></circle><circle cx="8" cy="17" r="2.700"></circle></svg></button></header>
 
     <section class=${'mr-card mr-hero' + (m.neg ? ' neg' : '')}>
       <div class="mr-hr"><div class="g"><h2>${m.puedeLbl}</h2><div class="mr-big">${m.puede}</div>

@@ -1195,6 +1195,7 @@ ${(v.edOn) ? html`
           <div style="font-size: 12.5px; color: var(--apmut); margin-top: 4px; line-height: 1.45">${v.sync.txt}</div>
           ${(v.sync.logged) ? html`
             <div style="display: flex; gap: 8px; margin-top: 12px"><button class="ap-alt" style="margin-top: 0" onClick=${v.syncNow}>Sincronizar ahora</button><button class="ap-alt" style="margin-top: 0" onClick=${v.logout}>Cerrar sesión</button></div>
+            <button class="ap-alt" onClick=${v.openClave}>Cambiar mi clave</button>
             <button class="ap-alt" onClick=${v.logoutAll}>Cerrar sesión en todos mis dispositivos</button>
           ` : null}
         </div>
