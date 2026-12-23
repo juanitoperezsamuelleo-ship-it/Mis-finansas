@@ -94,7 +94,7 @@ function stampDoc(prev, d, por) {
 const INACTIVO = 15 * 60000, ACT = 'mf-act', CERR = 'mf-cerrada';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
-const sbKeys = () => { try { return Object.keys(localStorage).filter((k) => /^sb-.*-auth-token$/.test(k)); } catch (e) { return []; } };
+const sbKeys = () => (lsGet('mf-auth') ? ['mf-auth'] : []); // sesión guardada (storageKey del cliente)
 const DESDE = 1798064100000; // 23 dic 2026: se empezó de cero; nada anterior vuelve a subir
 function mergeDocs(loc, rem) {
   const ep = Math.max(DESDE, loc.epoch || 0, rem.epoch || 0);
@@ -244,6 +244,13 @@ class App extends Component {
     if (lock.enabled() && this.dek) { this.act = Date.now(); lsSet(ACT, String(this.act)); this.relock(); return true; }
     if (!this.session) return false;
     this.cerrar('inactivo'); return true;
+  }
+  /* sin sesión no hay sincronización: se pide entrar en vez de seguir anotando solo en este equipo */
+  pedirEntrada() {
+    const s = this.state;
+    if (s.gate || s.locked || this.session || !s.data.onboarded || lsGet('mf-sinnube') || sbKeys().length) return;
+    lsSet(CERR, lsGet('mf-usuario') || '');
+    this.setState({ gate: true, gUser: lsGet('mf-usuario') || '', gPass: '', gErr: '', gMotivo: 'entrar', ed: null, sheet: false, panel: false });
   }
   async cerrar(motivo, global) {
     clearTimeout(this.tp); clearTimeout(this.tq);
@@ -839,11 +846,11 @@ class App extends Component {
     try {
       this.sb = window.supabase.createClient(this.cloud.url, this.cloud.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'mf-auth' } });
     } catch (e) { this.sb = null; this.setSync({ status: 'err', msg: 'La URL o la clave de Supabase no son válidas.' }); return; }
-    this.sb.auth.onAuthStateChange((ev, session) => { this.session = session; if (!session) { this.aal2 = false; this.mfaNeed = null; this.setSync({ status: 'idle', email: '' }); } });
-    if (!this.poll) this.poll = setInterval(() => { if (document.visibilityState === 'visible' && this.canSync() && this.dos()) this.sync(); }, 25000);
+    this.sb.auth.onAuthStateChange((ev, session) => { this.session = session; if (!session) { this.aal2 = false; this.mfaNeed = null; this.setSync({ status: 'idle', email: '' }); if (ev === 'SIGNED_OUT') this.pedirEntrada(); } else { lsSet('mf-usuario', userOf(session.user.email)); lsSet('mf-sinnube', null); } });
+    if (!this.poll) this.poll = setInterval(() => { if (document.visibilityState === 'visible' && this.canSync() && this.dos()) this.sync(); }, 10000);
     this.sb.auth.getSession().then(async ({ data }) => {
       this.session = data.session;
-      if (!this.session) return this.setSync({ status: 'idle' });
+      if (!this.session) { this.pedirEntrada(); return this.setSync({ status: 'idle' }); }
       this.setSync({ email: this.session.user.email });
       try { if (await this.checkMfa()) this.pull().then(() => this.askQuien()); } catch (e) { if (!(await this.staleSession(e))) this.setSync({ status: 'err', msg: this.errTxt(e) }); }
     });
@@ -1155,7 +1162,8 @@ class App extends Component {
     const grupos = []; movs.slice(0, 120).forEach((x) => { let g = grupos[grupos.length - 1]; if (!g || g.k !== x.fecha) { g = { k: x.fecha, t: x.fecha === iso(now) ? 'Hoy' : dayTxt(x.fecha), items: [], tot: 0 }; grupos.push(g); } const o = this.itemOf(x, c); o.v = (x.tipo === 'gasto' || x.monto < 0 ? '−' : x.tipo === 'ingreso' ? '+' : '') + '\u00a0' + f(Math.abs(x.monto)); o.s = o.s.split(' · ').slice(1).join(' · ') || TIPO_NAME[x.tipo]; o.dot = x.tipo === 'gasto' ? 'var(--c' + (CAT_IDX[x.cat] + 1) + ')' : 'var(--ok)'; g.items.push(o); if (x.tipo === 'gasto') g.tot += x.monto; });
     grupos.forEach((g) => { g.tot = g.tot > 0 ? '− ' + f(g.tot) : ''; });
     const h = now.getHours();
-    return { saludo: h < 12 ? 'Buenos días,' : h < 18 ? 'Buenas tardes,' : 'Buenas noches,', ini: (D.prefs.quien || D.perfil.nombre || '?').slice(0, 1).toUpperCase(), mes, dos: P.length > 1,
+    const sy = this.syncView();
+    return { syT: this.session ? (sy.cls === 'ok' ? 'Al día en todos tus equipos' : sy.cls === 'busy' ? 'Sincronizando…' : sy.title) : 'Solo en este equipo', syC: this.session ? sy.cls : 'err', openSy: () => this.openEd('datos'), saludo: h < 12 ? 'Buenos días,' : h < 18 ? 'Buenas tardes,' : 'Buenas noches,', ini: (D.prefs.quien || D.perfil.nombre || '?').slice(0, 1).toUpperCase(), mes, dos: P.length > 1,
       neg, puede: f(Math.abs(R.puede)), puedeLbl: neg ? 'Este mes ' + (P.length > 1 ? 'les' : 'te') + ' faltan' : (P.length > 1 ? 'Este mes pueden ahorrar' : 'Este mes puedes ahorrar'), sinIng: im.ingreso <= 0, ...((n) => ({ aviso: n > 0, avisoTxt: (n === 1 ? 'Una tarjeta debe' : n + ' tarjetas deben') + ' plata y no has escrito cuánto se paga al mes. Cuando lo escribas, este número baja.' }))(D.tarjetas.filter((t) => t.usadoInicial > 0 && !(t.cuotaIni > 0) && cardCalc(t, D.movs, iso(now)).used > 0).length),
       nivel: neg || R.puede <= 0 ? 0 : Math.max(0, Math.min(100, Math.round(R.ahorrado / R.puede * 100))), ahorrado: f(R.ahorrado), queda: f(Math.max(0, R.queda)),
       cuenta: [['Entra', '+ ' + f(R.ingreso) + (im.ingresoEst ? ' (est.)' : ''), ''], ['Ya salió', '− ' + f(R.salio), ''], ['Falta pagar', '− ' + f(R.porPagar), ''], ['Gasto diario hasta fin de mes', '− ' + f(R.estimado), R.diario > 0 ? 'A su ritmo de ' + f(R.diario) + ' por día, ' + R.resto + ' días' : 'Se calcula con los gastos diarios que anoten']].map(([l, v, n]) => ({ l, v, n })),
@@ -1347,11 +1355,11 @@ class App extends Component {
       recs, tip: recs[0], recCount: recs.length, openAsist: () => this.openAsist(), closeAsist: () => this.setState({ asist: false }),
       asistOn: s.asist, asistLoading: s.asist && s.asistStep < 3, asistDone: s.asist && s.asistStep >= 3, asistMsg: ['Revisando tus gastos…', 'Calculando tus créditos…', 'Buscando oportunidades de ahorro…'][Math.min(2, s.asistStep)],
       edOn: !!s.ed, ed: s.ed ? this.edView(credx, cards, pigs) : {}, closeEd: () => this.closeEd(),
-      sync: this.syncView(), syncNow: () => this.pull(), openClave: () => this.openEd('clave'), logout: () => this.logout(), exportData: () => this.exportData(), importData: (e) => this.importData(e), skipCloud: () => { this.setState({ ed: null }); this.finishWelcome(); },
+      sync: this.syncView(), syncNow: () => this.pull(), openClave: () => this.openEd('clave'), logout: () => this.logout(), exportData: () => this.exportData(), importData: (e) => this.importData(e), skipCloud: () => { lsSet('mf-sinnube', '1'); this.setState({ ed: null }); this.finishWelcome(); },
       movOn: !!movD, movD: movD || {}, closeMov: () => this.setState({ movSel: null, movConfirm: false }),
       logoutAll: () => this.logout(true),
       pigOn: !!this.pigView(), pg: this.pigView() || {}, crOn: !!this.crView(), crv: this.crView() || {}, tjOn: !!this.tjView(), tjv: this.tjView() || {},
-      gateOn: s.gate && !s.splash, gt: { user: s.gUser, pass: s.gPass, err: s.gErr, busy: s.gBusy, txt: s.gMotivo === 'salir' ? 'Cerraste la sesión.' : 'Se cerró por 15 minutos sin usarla.',
+      gateOn: s.gate && !s.splash, gt: { user: s.gUser, pass: s.gPass, err: s.gErr, busy: s.gBusy, txt: s.gMotivo === 'entrar' ? 'Entra para ver y guardar tus cuentas al día en este equipo.' : s.gMotivo === 'salir' ? 'Cerraste la sesión.' : 'Se cerró por 15 minutos sin usarla.',
         setUser: (e) => this.setState({ gUser: e.target.value.toLowerCase().replace(/\s/g, ''), gErr: '' }), setPass: (e) => this.setState({ gPass: e.target.value, gErr: '' }), go: (e) => { e.preventDefault(); this.abrir(); } },
       lockOn: s.locked, lk: { title: 'Mis Finanzas', msg: s.lockMsg, msgCls: s.lockErr ? 'err' : '', hasBio: lock.hasBio(), bio: () => this.unlockBio(), olvidoTxt: s.lockOlv ? 'Toca otra vez: borra este celular y entra con tu clave' : 'Olvidé el PIN', olvido: () => { if (!this.state.lockOlv) return this.setState({ lockOlv: true }); lock.forget(); location.reload(); },
         dots: [0, 1, 2, 3, 4, 5].map((i) => ({ cls: i < s.lockPin.length ? 'on' : '' })),
