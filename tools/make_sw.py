@@ -1,10 +1,11 @@
 import os, hashlib
-S = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'site')
+S = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # el repo es el sitio
 files = []
-for root, _, fs in os.walk(S):
+for root, ds, fs in os.walk(S):
+    ds[:] = [d for d in ds if d not in ('tools', '.git', '.github', 'node_modules')]
     for f in fs:
         p = os.path.relpath(os.path.join(root, f), S)
-        if p in ('sw.js',) or p.startswith('.'): continue
+        if p in ('sw.js', 'README.md', 'supabase.sql') or p.startswith('.'): continue
         files.append(p.replace(os.sep, '/'))
 files.sort()
 h = hashlib.sha1()

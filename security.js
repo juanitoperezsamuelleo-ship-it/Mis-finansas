@@ -94,14 +94,8 @@ export const lock = {
 /* ---- contraseñas ---- */
 export function passCheck(p, user) {
   const r = [];
-  if (p.length < 12) r.push('al menos 12 caracteres');
-  if (!/[a-z]/.test(p)) r.push('una minúscula');
-  if (!/[A-Z]/.test(p)) r.push('una mayúscula');
-  if (!/\d/.test(p)) r.push('un número');
-  if (!/[^A-Za-z0-9]/.test(p)) r.push('un símbolo');
-  if (user && user.length >= 3 && p.toLowerCase().includes(user.toLowerCase())) r.push('no contener tu usuario');
-  if (/^(.)\1+$/.test(p) || /(1234|abcd|qwer|password|contrase)/i.test(p)) r.push('evitar secuencias obvias');
+  if (p.length < 8) r.push('al menos 8 caracteres');
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((x) => x.test(p)).length;
-  const score = Math.max(0, Math.min(4, Math.floor(p.length / 5) + classes - 2 - (r.length ? 1 : 0)));
+  const score = Math.max(0, Math.min(4, Math.floor(p.length / 4) + classes - 2));
   return { ok: r.length === 0, missing: r, score };
 }

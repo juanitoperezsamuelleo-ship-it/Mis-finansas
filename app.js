@@ -62,17 +62,17 @@ const qLabel = (k) => { const [a, b] = qBounds(k); return a.getDate() + '–' + 
 const qPrev = (k) => { const [y, m, h] = k.split('-').map(Number); if (h === 2) return y + '-' + pad(m) + '-1'; const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y; return py + '-' + pad(pm) + '-2'; };
 const ISUB = { salario: 'Salario', extra: 'Extras y recargos', otro: 'Otros ingresos' };
 function blank() {
-  return { v: 1, updatedAt: 0, perfil: { nombre: '', ingresoQuincena: 0 }, movs: [], tarjetas: [], vehiculos: [], cerditos: [], creditos: [], plan: 'bal', prefs: { look: null, theme: 'auto' }, onboarded: false };
+  return { v: 1, updatedAt: 0, perfil: { nombre: '', ingresoQuincena: 0 }, movs: [], tarjetas: [], vehiculos: [], cerditos: [], creditos: [], controles: [], personas: [], plan: 'bal', prefs: { look: null, theme: 'auto' }, onboarded: false };
 }
 function normalize(d) {
   const b = blank(); d = d && typeof d === 'object' ? d : {};
   const o = Object.assign(b, d);
   o.perfil = Object.assign(blank().perfil, d.perfil || {});
   o.prefs = Object.assign(blank().prefs, d.prefs || {});
-  ['movs', 'tarjetas', 'vehiculos', 'cerditos', 'creditos'].forEach((k) => { if (!Array.isArray(o[k])) o[k] = []; });
+  ['movs', 'tarjetas', 'vehiculos', 'cerditos', 'creditos', 'controles', 'personas'].forEach((k) => { if (!Array.isArray(o[k])) o[k] = []; });
   return o;
 }
-const ARR = ['movs', 'tarjetas', 'vehiculos', 'cerditos', 'creditos'], SCAL = ['perfil', 'plan', 'metaMensual', 'onboarded'];
+const ARR = ['movs', 'tarjetas', 'vehiculos', 'cerditos', 'creditos', 'controles'], SCAL = ['perfil', 'plan', 'metaMensual', 'onboarded', 'personas'];
 const strip = (o) => { const c = Object.assign({}, o); delete c._u; return JSON.stringify(c); };
 function stampDoc(prev, d, por) {
   const now = Date.now(); d.del = Object.assign({}, prev.del || {});
@@ -256,7 +256,7 @@ class App extends Component {
     this.t2 = setTimeout(() => {
       this.setState({ splash: false });
       this.countTo(this.per().total, 0);
-      if (!this.state.data.onboarded && !this.state.ed) setTimeout(() => this.openEd('perfil', { welcome: true }), 500);
+      if (!this.state.data.onboarded && !this.state.ed) setTimeout(() => this.openEd('datos', { welcome: true }), 500);
     }, c.splash[1]);
   }
   replay() { cancelAnimationFrame(this.raf); this.setState({ splash: 'in', shown: 0, tab: 'inicio', sheet: false, panel: false }); this.boot(); }
@@ -276,7 +276,7 @@ class App extends Component {
   mut(fn, opts) {
     const prev = this.state.data, d = JSON.parse(JSON.stringify(prev));
     fn(d);
-    stampDoc(prev, d, this.shared() ? this.myName() : '');
+    stampDoc(prev, d, this.state.data.prefs.quien || (this.shared() ? this.myName() : ''));
     d.updatedAt = Date.now();
     this.persist(d);
     this.setState({ data: d }, () => { if (opts && opts.recount) this.countTo(this.per().total, this.state.shown); });
@@ -315,6 +315,28 @@ class App extends Component {
     return Object.assign(L, { total, prev, cats, ingreso, ingresoEst: inc.est, from: b.from, to: b.to });
   }
 
+  ctls() {
+    const D = this.state.data, now = new Date(), f = fmt;
+    const CAT = { todo: 'todos los gastos', diario: 'diario', tarjeta: 'tarjeta', vehiculo: 'vehículo', hogar: 'hogar' };
+    return (D.controles || []).map((c) => {
+      const b = this.bounds(c.periodo === 'q' ? 'q' : 'm', now);
+      const used = this.sumRange(D.movs, b.from, b.to, (x) => x.tipo === 'gasto' && (c.cat === 'todo' || x.cat === c.cat) && (c.quien === 'todos' || x.por === c.quien));
+      const pct = c.limite > 0 ? Math.round(used / c.limite * 100) : 0, left = c.limite - used;
+      const color = pct >= 100 ? '#e5484d' : pct >= 80 ? '#f5a524' : '#22b573';
+      return { id: c.id, raw: c, nombre: c.nombre, usado: used, usadoTxt: f(used), limTxt: f(c.limite), pct, w: Math.min(100, pct), color,
+        quienTxt: (c.quien === 'todos' ? 'los dos' : c.quien) + ' · ' + CAT[c.cat || 'todo'] + ' · ' + (c.periodo === 'q' ? 'quincena' : 'mes'),
+        estado: pct >= 100 ? 'Te pasaste ' + f(-left) : (pct >= 80 ? 'Ojo: quedan ' + f(left) : 'Quedan ' + f(left)),
+        open: () => { this.openEd('controles'); setTimeout(() => this.edEdit(c), 0); } };
+    });
+  }
+  porPersona() {
+    const D = this.state.data, P = D.personas || [];
+    if (P.length < 2) return '';
+    const b = this.bounds('m', new Date()), g = (pred) => this.sumRange(D.movs, b.from, b.to, (x) => x.tipo === 'gasto' && pred(x));
+    const parts = P.map((n) => n + ' ' + fmt(g((x) => x.por === n)));
+    const sin = g((x) => !x.por || !P.includes(x.por));
+    return 'Gastos de ' + MESL[new Date().getMonth()] + ': ' + parts.join(' · ') + (sin > 0 ? ' · sin marcar ' + fmt(sin) : '');
+  }
   qIncome(k) {
     const D = this.state.data, by = { salario: 0, extra: 0, otro: 0 };
     for (const x of D.movs) if (x.tipo === 'ingreso' && qk(x.fecha) === k) by[x.sub && by[x.sub] !== undefined ? x.sub : 'otro'] += x.monto;
@@ -345,7 +367,7 @@ class App extends Component {
     const vTxt = c.vPre === 'minus' ? sign + ' ' + fmt(x.monto) : (c.vPre === 'minus2' ? sign + fmt(x.monto).slice(1) : (sign === '−' ? fmt(x.monto) : sign + ' ' + fmt(x.monto)));
     const cat = x.tipo === 'aporte' ? 'Cerdito' : (x.tipo === 'ingreso' ? 'Ingreso' : (x.tipo === 'pagoTarjeta' ? 'Pago tarjeta' : CAT_NAME[x.cat]));
     const ci = x.tipo === 'gasto' ? CAT_IDX[x.cat] : (x.tipo === 'aporte' ? 0 : 3);
-    const cq = x.cuotas > 1 ? ' · ' + x.cuotas + ' cuotas' : '', por = x.por && this.shared() ? ' · ' + x.por : '';
+    const cq = x.cuotas > 1 ? ' · ' + x.cuotas + ' cuotas' : '', por = x.por && this.dos() ? ' · ' + x.por : '';
     return { id: x.id, dest, t, s: dt + hr + (dest && x.tipo === 'gasto' ? ' · ' + dest : '') + cq + por, v: x.monto, vTxt, cat, color: (x.tipo === 'aporte' ? c.pig : c.cat)[ci], open: () => this.setState({ movSel: x.id, movConfirm: false }) };
   }
   sortMovs(arr) { return arr.slice().sort((a, b) => (b.fecha + (b.ts || 0)).localeCompare(a.fecha + (a.ts || 0)) || (b.ts || 0) - (a.ts || 0)); }
@@ -364,6 +386,11 @@ class App extends Component {
     this.setState({ sheet: false, mv: { monto: '', nota: '' }, mvErr: '', mvCuotas: 1 });
     this.mut((d) => d.movs.push(mov), { recount: true });
     this.toast();
+    if (mov.tipo === 'gasto') {
+      const me = this.state.data.prefs.quien;
+      const hit = this.ctls().filter((c) => (c.raw.cat === 'todo' || c.raw.cat === mov.cat) && (c.raw.quien === 'todos' || c.raw.quien === me) && c.pct >= 80).sort((a, b) => b.pct - a.pct)[0];
+      if (hit) { clearTimeout(this.tw); this.setState({ ctlWarn: { txt: hit.nombre + ': ' + hit.estado.toLowerCase() + ' (' + hit.pct + '% del límite)', color: hit.color } }); this.tw = setTimeout(() => this.setState({ ctlWarn: null }), 5000); }
+    }
   }
   delMov(id) { this.mut((d) => { d.movs = d.movs.filter((x) => x.id !== id); }, { recount: true }); this.setState({ movSel: null, movConfirm: false }); }
 
@@ -376,7 +403,7 @@ class App extends Component {
       tarjetas: { nombre: '', ult4: '', cupo: '', usadoInicial: '', corte: '', pago: '' },
       vehiculos: { nombre: '', tipo: 'moto', km: '', aceiteKm: '', aceiteCada: '', soat: '' },
       cerditos: { nombre: '', meta: '', inicial: '', fecha: '' },
-      creditos: {}, pareja: { join: '' }, datos: {}, ahorro: { monto: '', destino: '', nota: '' }, meta: { metaMensual: this.state.data.metaMensual ? String(this.state.data.metaMensual) : '' }, seguridad: { pin: '', pin2: '', pinOld: '' },
+      creditos: {}, pareja: (() => { const D = this.state.data, P = D.personas || []; return { p1: P[0] || this.myNameUser() || D.perfil.nombre || '', p2: P[1] || '', quien: D.prefs.quien || '' }; })(), controles: { nombre: '', cat: 'todo', limite: '', quien: 'todos', periodo: 'm' }, datos: {}, ahorro: { monto: '', destino: '', nota: '' }, meta: { metaMensual: this.state.data.metaMensual ? String(this.state.data.metaMensual) : '' }, seguridad: { pin: '', pin2: '', pinOld: '' },
       ingresos: this.incForm(qk(iso(new Date())))
     }[kind];
   }
@@ -388,7 +415,7 @@ class App extends Component {
     if (k === 'perfil') {
       if (!f.nombre.trim()) return err('Escribe tu nombre.');
       this.mut((d) => { d.perfil.nombre = f.nombre.trim(); d.perfil.ingresoQuincena = num(f.ingresoQuincena); }, { recount: true });
-      if (ed.welcome) return this.openEd('seguridad', { welcome: true });
+      if (ed.welcome) return this.finishWelcome();
       return this.setState({ ed: null });
     }
     if (k === 'creditos') return this.setState({ ed: null, cred: true });
@@ -398,7 +425,21 @@ class App extends Component {
       this.mut((d) => d.movs.push(Object.assign({ id: uid(), fecha: iso(new Date()), ts: Date.now(), tipo: 'aporte', cat: 'cerdito', monto, nota: f.nota.trim() || 'Ahorro' }, f.destino ? { cerditoId: f.destino } : {})));
       return this.setState({ ed: Object.assign({}, ed, { form: { monto: '', destino: f.destino, nota: '' }, err: '', ok: 'Guardado: ' + fmt(monto) + '. Cuenta para tu meta del mes y del año.' }) });
     }
-    if (k === 'pareja') return this.crearCodigo();
+    if (k === 'pareja') {
+      const names = [f.p1, f.p2].map((x) => String(x || '').trim()).filter(Boolean);
+      if (!names.length) return err('Escribe al menos un nombre.');
+      if (!f.quien || !names.includes(f.quien)) return err('Toca quién usa este celular.');
+      this.mut((d) => { d.personas = names; d.prefs = Object.assign({}, d.prefs, { quien: f.quien }); });
+      return this.setState({ ed: null });
+    }
+    if (k === 'controles') {
+      if (!f.nombre.trim()) return err('Ponle un nombre al control, ej. "Mercado".');
+      if (!(num(f.limite) > 0)) return err('Escribe el límite de gasto.');
+      const item = { nombre: f.nombre.trim(), cat: f.cat || 'todo', limite: num(f.limite), quien: f.quien || 'todos', periodo: f.periodo === 'q' ? 'q' : 'm' };
+      const id = ed.editId;
+      this.mut((d) => { if (id) d.controles = d.controles.map((o) => (o.id === id ? Object.assign({}, o, item) : o)); else d.controles.push(Object.assign({ id: uid() }, item)); });
+      return this.setState({ ed: Object.assign({}, ed, { editId: null, form: this.edDefaults(k), err: '', ok: 'Control guardado.' }) });
+    }
     if (k === 'meta') {
       if (!(num(f.metaMensual) > 0)) return err('Escribe cuánto quieres ahorrar al mes.');
       this.mut((d) => { d.metaMensual = num(f.metaMensual); d.plan = 'custom'; });
@@ -444,7 +485,8 @@ class App extends Component {
   }
   edEdit(o) {
     const k = this.state.ed.kind, S = (x) => (x ? String(x) : '');
-    const form = k === 'tarjetas' ? { nombre: o.nombre, ult4: o.ult4 || '', cupo: S(o.cupo), usadoInicial: S(o.usadoInicial), corte: S(o.corte), pago: S(o.pago) }
+    const form = k === 'controles' ? { nombre: o.nombre, cat: o.cat || 'todo', limite: S(o.limite), quien: o.quien || 'todos', periodo: o.periodo || 'm' }
+      : k === 'tarjetas' ? { nombre: o.nombre, ult4: o.ult4 || '', cupo: S(o.cupo), usadoInicial: S(o.usadoInicial), corte: S(o.corte), pago: S(o.pago) }
       : k === 'vehiculos' ? { nombre: o.nombre, tipo: o.tipo || 'moto', km: S(o.km), aceiteKm: S(o.aceiteKm), aceiteCada: S(o.aceiteCada), soat: o.soat || '' }
       : { nombre: o.nombre, meta: S(o.meta), inicial: S(o.inicial), fecha: o.fecha || '' };
     this.setState({ ed: Object.assign({}, this.state.ed, { editId: o.id, form, err: '' }) });
@@ -570,7 +612,7 @@ class App extends Component {
       pagar: () => this.tjPagar(), hasErr: !!tf.err, err: tf.err, hasOk: !!tf.ok, ok: tf.ok,
       dif: cc.dif.filter((o) => o.n > 1 && o.fact < o.n).map((o) => ({ name: o.x.nota || 'Compra', sub: 'Cuota ' + Math.max(1, o.fact) + ' de ' + o.n + (o.fact === 0 ? ' (llega en el próximo corte)' : '') + ' · ' + dd(o.x.fecha), cuota: f(o.cuota) + '/mes', falta: 'faltan ' + f(o.falta), w: Math.round(o.fact / o.n * 100) })),
       noDif: !cc.dif.some((o) => o.n > 1 && o.fact < o.n),
-      hist: hist.map((x) => ({ t: x.tipo === 'pagoTarjeta' ? 'Pago' : (x.nota || 'Compra'), sub: dd(x.fecha) + ' ' + x.fecha.slice(0, 4) + (x.cuotas > 1 ? ' · ' + x.cuotas + ' cuotas' : '') + (x.por && this.shared() ? ' · ' + x.por : ''), v: (x.tipo === 'pagoTarjeta' ? '+ ' : '− ') + f(x.monto), color: x.tipo === 'pagoTarjeta' ? '#22b573' : 'inherit' })),
+      hist: hist.map((x) => ({ t: x.tipo === 'pagoTarjeta' ? 'Pago' : (x.nota || 'Compra'), sub: dd(x.fecha) + ' ' + x.fecha.slice(0, 4) + (x.cuotas > 1 ? ' · ' + x.cuotas + ' cuotas' : '') + (x.por && this.dos() ? ' · ' + x.por : ''), v: (x.tipo === 'pagoTarjeta' ? '+ ' : '− ') + f(x.monto), color: x.tipo === 'pagoTarjeta' ? '#22b573' : 'inherit' })),
       noHist: !hist.length,
       editar: () => { this.setState({ tjSel: null, tjf: null }); this.openEd('tarjetas'); setTimeout(() => this.edEdit(t), 0); },
       close: () => this.setState({ tjSel: null, tjf: null }) };
@@ -684,7 +726,7 @@ class App extends Component {
       this.sb = window.supabase.createClient(this.cloud.url, this.cloud.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'mf-auth' } });
     } catch (e) { this.sb = null; this.setSync({ status: 'err', msg: 'La URL o la clave de Supabase no son válidas.' }); return; }
     this.sb.auth.onAuthStateChange((ev, session) => { this.session = session; if (!session) { this.aal2 = false; this.mfaNeed = null; this.setSync({ status: 'idle', email: '' }); } });
-    if (!this.poll) this.poll = setInterval(() => { if (document.visibilityState === 'visible' && this.canSync() && this.shared()) this.sync(); }, 25000);
+    if (!this.poll) this.poll = setInterval(() => { if (document.visibilityState === 'visible' && this.canSync() && this.dos()) this.sync(); }, 25000);
     this.sb.auth.getSession().then(async ({ data }) => {
       this.session = data.session;
       if (!this.session) return this.setSync({ status: 'idle' });
@@ -693,35 +735,12 @@ class App extends Component {
     });
   }
   setSync(o) { this.setState({ sync: Object.assign({}, this.state.sync, o) }); }
-  async checkMfa() {
-    const a = await this.sb.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (a.error) throw a.error;
-    if (a.data.currentLevel === 'aal2') { this.aal2 = true; this.mfaNeed = null; this.forceUpdate(); return true; }
-    this.aal2 = false;
-    const lf = await this.sb.auth.mfa.listFactors(); if (lf.error) throw lf.error;
-    const ok = (lf.data.totp || []).find((x) => x.status === 'verified');
-    if (ok) { this.mfaNeed = 'verify'; this.factorId = ok.id; }
-    else {
-      // Reutiliza la inscripción pendiente para que la clave no cambie si cierras y vuelves a abrir la app.
-      let saved = null; try { saved = JSON.parse(localStorage.getItem('mf-enroll')); } catch (e) {}
-      const pend = (lf.data.all || []).filter((x) => x.status !== 'verified');
-      const keep = saved && saved.user === this.session.user.id && pend.find((x) => x.id === saved.factorId);
-      if (keep) { this.mfaNeed = 'enroll'; this.factorId = saved.factorId; this.enrollInfo = saved; }
-      else {
-        for (const x of pend) await this.sb.auth.mfa.unenroll({ factorId: x.id });
-        const e = await this.sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Mis Finanzas ' + new Date().toISOString().slice(0, 16) });
-        if (e.error) throw e.error;
-        this.mfaNeed = 'enroll'; this.factorId = e.data.id;
-        this.enrollInfo = { factorId: e.data.id, user: this.session.user.id, qr: e.data.totp.qr_code, secret: e.data.totp.secret, uri: e.data.totp.uri };
-        try { localStorage.setItem('mf-enroll', JSON.stringify(this.enrollInfo)); } catch (e2) {}
-      }
-    }
-    this.setSync({ status: 'idle' });
-    return false;
-  }
+  async checkMfa() { this.aal2 = true; this.mfaNeed = null; this.forceUpdate(); return true; }
   canSync() { return !!(this.sb && this.session && this.aal2 && !this.state.locked); }
   shared() { const h = this.state.home; return !!(h && (h.role === 'member' || (h.members && h.members.length))); }
-  myName() { const u = userOf((this.session && this.session.user.email) || ''); return u ? u.charAt(0).toUpperCase() + u.slice(1) : ''; }
+  myNameUser() { const u = userOf((this.session && this.session.user.email) || ''); return u && u !== 'familia' ? u.charAt(0).toUpperCase() + u.slice(1) : ''; }
+  myName() { const q = this.state.data.prefs.quien; if (q) return q; const u = userOf((this.session && this.session.user.email) || ''); return u ? u.charAt(0).toUpperCase() + u.slice(1) : ''; }
+  dos() { return (this.state.data.personas || []).length > 1 || this.shared(); }
   async resolveHome() {
     const uid = this.session.user.id;
     const { data: m, error } = await this.sb.from('hogar_miembros').select('owner').eq('member', uid).maybeSingle();
@@ -884,6 +903,7 @@ class App extends Component {
     await this.pull();
     const ed = this.state.ed;
     if (ed && ed.welcome) { this.setState({ ed: null }); this.finishWelcome(); }
+    if (!this.state.data.prefs.quien) setTimeout(() => this.openEd('pareja', { firstQuien: true }), ed && ed.welcome ? 900 : 300);
   }
   authStage() {
     if (!this.sb) return 'config';
@@ -1095,7 +1115,7 @@ class App extends Component {
     const mvCuotaTxt = mvC > 1 && mvM > 0 ? mvC + ' cuotas de ' + f(Math.round(mvM / mvC)) + ' al mes' : 'Se cobra completa en el próximo extracto';
     const looks = LOOKS.map((L) => { const t = L[mode]; return { name: L.name, desc: L.desc, font: L.font, weight: L.weight, fstyle: L.fstyle, rad: L.rad, bg: t.bg, fg: t.fg, edge: t.edge, a0: t.a[0], a1: t.a[1], a2: t.a[2], on: lk === L.id, cls: lk === L.id ? 'on' : '', pick: () => this.pickLook(L.id) }; });
     const thIdx = { light: 0, dark: 1, auto: 2 }[D.prefs.theme] || 0;
-    const nombre = (this.shared() && this.myName()) || D.perfil.nombre || 'hola';
+    const nombre = this.state.data.prefs.quien || (this.shared() && this.myName()) || D.perfil.nombre || 'hola';
     const cfM = num(s.mv.monto);
     return {
       appCls: 'app ' + mode, themeCls: mode,
@@ -1123,6 +1143,8 @@ class App extends Component {
       anualTxt: f(saved.reduce((a, b) => a + b, 0) + meta * (11 - mI)), septTxt: f(savedCur), septPct: meta > 0 ? Math.min(100, Math.round(savedCur / meta * 100)) : 0, faltaSeptTxt: f(Math.max(0, meta - savedCur)),
       sv: { mesTxt: f(savedCur), anioTxt: f(saved.reduce((a, b) => a + b, 0)), metaAnualTxt: f(meta * 12), anioPct: meta > 0 ? Math.round(saved.reduce((a, b) => a + b, 0) / (meta * 12) * 100) : 0 },
       openAhorro: () => this.openEd('ahorro'),
+      ctlWarnOn: !!this.state.ctlWarn, ctlWarn: this.state.ctlWarn || {}, closeWarn: () => this.setState({ ctlWarn: null }),
+      ctl: this.ctls(), hasCtl: (this.state.data.controles || []).length > 0, noCtl: !(this.state.data.controles || []).length, openCtl: () => this.openEd('controles'), porPer: this.porPersona(), hasPorPer: !!this.porPersona(),
       mesNombre: cap(MESL[mI]), mesLower: MESL[mI], mesCorto: MES[mI], anio: y,
       fechaLarga: cap(DIAS[now.getDay()]) + ', ' + now.getDate() + ' de ' + MESL[mI], fechaCorta: cap(DIAS[now.getDay()]).slice(0, 3) + '. ' + now.getDate() + ' ' + MES[mI] + ' ' + y,
       fechaAl: cap(DIAS[now.getDay()]) + ' ' + now.getDate() + ' · quincena ' + (now.getDate() > 15 ? 2 : 1) + ' de ' + MES[mI], edicion: mI * 2 + (now.getDate() > 15 ? 2 : 1), qRange: q.range,
@@ -1141,7 +1163,8 @@ class App extends Component {
         { label: 'Tarjetas', sub: D.tarjetas.length ? D.tarjetas.length + ' registradas' : 'Ninguna todavía', color: '#6fa8ff', open: () => this.openEd('tarjetas') },
         { label: 'Vehículos', sub: vs.length ? vs.map((x) => x.nombre).join(', ') : 'Ninguno todavía', color: '#ff6b3d', open: () => this.openEd('vehiculos') },
         { label: 'Cerditos', sub: pigs.length ? pigs.length + ' · ' + f(pigTotal) : 'Ninguno todavía', color: '#ff6f91', open: () => this.openEd('cerditos') },
-        { label: 'Pareja', sub: this.state.home && this.state.home.role === 'member' ? 'Compartiendo finanzas' : (this.state.home && this.state.home.members && this.state.home.members.length ? 'Compartes con ' + this.state.home.members.map((m) => m.nombre || 'tu pareja').join(', ') : 'Ahorrar y gastar juntos'), color: '#e86aa6', open: () => this.openEd('pareja') },
+        { label: 'Los dos en la app', sub: (this.state.data.personas || []).length > 1 ? this.state.data.personas.join(' y ') + (this.state.data.prefs.quien ? ' · este celular: ' + this.state.data.prefs.quien : '') : 'Quién usa cada celular', color: '#e86aa6', open: () => this.openEd('pareja') },
+        { label: 'Controles de gasto', sub: (this.state.data.controles || []).length ? this.state.data.controles.length + ' activos' : 'Límites por categoría o persona', color: '#22b573', open: () => this.openEd('controles') },
         { label: 'Créditos', sub: credits.length ? credits.length + ' · cuotas ' + f(cuotaTot) + '/mes' : 'Ninguno todavía', color: '#3cc59a', open: () => this.openEd('creditos') },
         { label: 'Seguridad del teléfono', sub: lock.enabled() ? 'PIN activo' + (lock.hasBio() ? ' · huella / Face ID' : '') + ' · datos cifrados' : 'Sin bloqueo · actívalo', color: '#e5484d', open: () => this.openEd('seguridad') },
         { label: 'Nube y copia de seguridad', sub: this.syncView().title, color: '#ffc94d', open: () => this.openEd('datos') }
@@ -1199,21 +1222,25 @@ class App extends Component {
         fields: [money('monto', '¿Cuánto guardaste?'), choice('destino', '¿A dónde va?', [['', 'Ahorro general']].concat(D.cerditos.map((g) => [g.id, g.nombre]))), fld('nota', 'Nota (opcional)', { ph: 'Ej. ahorro de la quincena' })], saveTxt: 'Guardar ahorro' });
     }
     if (k === 'pareja') {
-      const h = this.state.home;
-      if (!this.canSync() || !h) return Object.assign(base, { title: 'Finanzas en pareja', sub: 'Los dos ven y editan los mismos gastos, tarjetas, cerditos, créditos y metas.', hasSave: false, hasNote: true,
-        note: 'Para compartir, primero entra a la nube con tu usuario y la verificación en dos pasos (Ajustes → Nube). Tu pareja también necesita su propio usuario.', hasAlt: true, altTxt: 'Ir a la nube', alt: () => this.openEd('datos') });
-      if (h.role === 'member') return Object.assign(base, { title: 'Finanzas en pareja', sub: 'Estás viendo y editando las finanzas compartidas.', hasSave: false, hasNote: true,
-        note: 'Todo lo que anotes lo ve tu pareja al instante (se actualiza cada pocos segundos con la app abierta). Cada gasto muestra quién lo registró.',
-        hasAlt2: true, alt2Txt: ed.confirm === 'yo' ? 'Confirmar: salir de las finanzas compartidas' : 'Salir de las finanzas compartidas', alt2: () => this.salirHogar() });
-      const mem = h.members || [];
-      return Object.assign(base, { title: 'Finanzas en pareja', sub: 'Los dos ven y editan lo mismo: gastos, ingresos, tarjetas, cerditos, créditos y metas. Cada movimiento muestra quién lo anotó.',
-        hasList: mem.length > 0, listTitle: 'Comparten contigo', items: mem.map((m) => ({ name: m.nombre || 'Tu pareja', sub: 'Ve y edita todo', color: '#e86aa6', canEdit: false,
-          delTxt: ed.confirm === m.member ? '¿Seguro?' : 'Quitar', delCls: ed.confirm === m.member ? 'danger' : '', del: () => this.salirHogar(m.member) })),
-        hasCode: !!ed.code, code: ed.code ? ed.code.slice(0, 4) + '-' + ed.code.slice(4) : '', copyCode: () => { try { navigator.clipboard.writeText(ed.code); this.setState({ ed: Object.assign({}, this.state.ed, { ok: 'Código copiado.' }) }); } catch (e) {} },
-        hasNote: true, note: ed.code ? 'Pásale este código a tu pareja. En su teléfono: abre la app → crea su usuario en Ajustes → Nube → luego Ajustes → Pareja → escribe el código → "Unirme". Vence en 24 horas y sirve una sola vez.' : '1) Tú creas un código.  2) Tu pareja lo escribe en su app.  Listo: ambos ven las mismas finanzas. Solo funciona con usuarios que tienen verificación en dos pasos.',
-        formTitle: mem.length ? '' : '¿Tu pareja ya te dio un código?', fields: mem.length ? [] : [fld('join', 'Código de 8 letras', { ph: 'Ej. K7M2-QX9A', ac: 'off' })],
-        saveTxt: ed.code ? 'Crear otro código' : 'Crear código para mi pareja',
-        hasAlt: !mem.length, altTxt: ed.confirmJoin ? 'Confirmar: unirme' : 'Unirme con este código', alt: () => this.unirme() });
+      const names = [F.p1, F.p2].map((x) => String(x || '').trim()).filter(Boolean);
+      return Object.assign(base, { title: ed.firstQuien ? '¿Quién usa este celular?' : 'Los dos en la app', canClose: true,
+        sub: 'Escriban sus nombres y elijan quién usa este celular. Así cada gasto queda marcado con quién lo anotó y cada uno puede tener sus propios controles de gasto.',
+        hasNote: true, note: 'Para compartir: los dos entran con el mismo usuario y clave (Ajustes → Nube). Todo lo que anote uno le aparece al otro en segundos.',
+        formTitle: '', fields: [fld('p1', 'Nombre 1', { ph: 'Ej. Patrick' }), fld('p2', 'Nombre 2', { ph: 'Ej. Natalia' }),
+          { id: 'ed-quien', label: '¿Quién usa este celular?', isInput: false, isChoice: true, hasHint: false, opts: names.map((n) => ({ label: n, cls: F.quien === n ? 'on' : '', pick: () => this.setEdF('quien', n) })) }],
+        saveTxt: 'Guardar' });
+    }
+    if (k === 'controles') {
+      const P = D.personas || [], CAT = { todo: 'Todos los gastos', diario: 'Diario', tarjeta: 'Tarjeta', vehiculo: 'Vehículo', hogar: 'Hogar' };
+      const qOpts = [['todos', 'Los dos']].concat(P.map((n) => [n, n]));
+      return Object.assign(base, { title: 'Controles de gasto', sub: 'Pon un límite a lo que gastan: por categoría, por mes o quincena, de los dos o de cada uno. La app te avisa cuando te acercas.',
+        hasList: true, listTitle: 'Controles', items: this.ctls().map((c) => Object.assign({ name: c.nombre, sub: c.usadoTxt + ' de ' + c.limTxt + ' · ' + c.quienTxt, color: c.color, canEdit: true, edit: () => this.edEdit(c.raw) }, del(c.id))),
+        empty: !D.controles.length, emptyTxt: 'Aún no tienen controles. Crea el primero abajo.',
+        formTitle: editing ? 'Editar control' : 'Nuevo control', saveTxt: editing ? 'Guardar cambios' : 'Crear control', hasOk: !!ed.ok, ok: ed.ok || '',
+        fields: [fld('nombre', 'Nombre', { ph: 'Ej. Mercado, Salidas, Gasolina' }), money('limite', 'Límite de gasto'),
+          choice('periodo', 'Cada', [['m', 'Mes'], ['q', 'Quincena']]),
+          choice('cat', 'Qué gastos cuenta', Object.entries(CAT)),
+          choice('quien', 'De quién', P.length > 1 ? qOpts : [['todos', 'Todos']])] });
     }
     if (k === 'meta') return Object.assign(base, { title: 'Mi meta de ahorro', sub: 'Fija cuánto quieres guardar cada mes. Lo que abones a tus cerditos cuenta para esta meta.', formTitle: 'Meta mensual',
       fields: [money('metaMensual', '¿Cuánto quieres ahorrar al mes?', { hint: 'Tu ingreso de este mes: ' + f(this.per('m').ingreso) + '. Como referencia, el 20% sería ' + f(this.per('m').ingreso * 0.2) + '.' })], saveTxt: 'Guardar meta' });
@@ -1258,16 +1285,16 @@ class App extends Component {
     const cf = this.state.cloudForm, setC = (key, clean) => (e) => this.setState({ cloudForm: Object.assign({}, this.state.cloudForm, { [key]: clean ? clean(e.target.value) : e.target.value }), ed: Object.assign({}, this.state.ed, { err: '' }) });
     const cfld = (id, label, o) => Object.assign({ id: 'cl-' + id, label, isInput: true, isChoice: false, type: 'text', mode: 'text', ph: '', value: cf[id], ac: 'off', hasHint: false, hint: '', set: setC(id, o && o.clean) }, o || {}, o && o.hint ? { hasHint: true } : {});
     const stage = this.authStage(), crear = cf.modo === 'crear';
-    const o = Object.assign(base, { title: ed.welcome ? 'Sincroniza en la nube' : 'Nube y copia de seguridad', sub: ed.welcome ? 'Entra con tu usuario para tener tus datos en todos tus dispositivos. Puedes hacerlo después.' : 'Tus datos siempre se guardan en el teléfono; la nube es la copia sincronizada y protegida.', isDatos: true });
+    const o = Object.assign(base, { title: ed.welcome ? 'Sincroniza en la nube' : 'Nube y copia de seguridad', sub: ed.welcome ? '¡Bienvenidos! Entren con su usuario y clave. Si los dos usan el mismo usuario, ven y anotan todo juntos en sus celulares.' : 'Tus datos siempre se guardan en el teléfono; la nube es la copia sincronizada y protegida.', isDatos: true });
     if (stage === 'config') return Object.assign(o, { formTitle: 'Conectar Supabase (avanzado)', fields: [cfld('url', 'Project URL', { type: 'url', mode: 'url', ph: 'https://xxxx.supabase.co' }), cfld('key', 'Clave anon / publishable', { ph: 'eyJhbGciOi… o sb_publishable_…' })], saveTxt: 'Conectar' });
     if (stage === 'login') {
       const pc = passCheck(cf.password, cf.user), colors = ['#e5484d', '#f76b15', '#f5a524', '#46a758', '#22b573'];
       const modo = { id: 'cl-modo', label: '¿Ya tienes usuario?', isInput: false, isChoice: true, hasHint: false, opts: [['entrar', 'Entrar'], ['crear', 'Crear usuario']].map(([v, l]) => ({ label: l, cls: cf.modo === v ? 'on' : '', pick: () => this.setState({ cloudForm: Object.assign({}, this.state.cloudForm, { modo: v }), ed: Object.assign({}, this.state.ed, { err: '' }) }) })) };
-      const fields = [modo, cfld('user', 'Usuario', { ph: 'ej. patrick.d', ac: 'username', clean: (v) => v.toLowerCase().replace(/\s/g, '') }), cfld('password', 'Contraseña', { type: 'password', ph: crear ? '12+ caracteres, mayúscula, número y símbolo' : 'Tu contraseña', ac: crear ? 'new-password' : 'current-password' })];
+      const fields = [modo, cfld('user', 'Usuario', { ph: 'ej. familia', ac: 'username', clean: (v) => v.toLowerCase().replace(/\s/g, '') }), cfld('password', 'Contraseña', { type: 'password', ph: crear ? 'Mínimo 8 caracteres' : 'Tu contraseña', ac: crear ? 'new-password' : 'current-password' })];
       if (crear) fields.push(cfld('password2', 'Repite la contraseña', { type: 'password', ac: 'new-password' }));
       return Object.assign(o, { formTitle: crear ? 'Crear usuario' : 'Entrar', fields, saveTxt: ed.busy ? 'Un momento…' : (crear ? 'Crear usuario' : 'Entrar'),
         hasMeter: crear && cf.password.length > 0, meterW: (pc.score + 1) * 20, meterC: colors[pc.score], meterTxt: pc.ok ? 'Contraseña fuerte ✓' : 'Falta: ' + pc.missing.join(', '),
-        hasNote: crear, note: 'Después te pediré un código de 6 dígitos de una app autenticadora (Google Authenticator, Microsoft Authenticator o Authy). Instálala antes si no la tienes.',
+        hasNote: true, note: crear ? 'Creen un solo usuario para los dos (ej. "familia"). Cada uno entra con ese mismo usuario y clave en su celular.' : 'Usen el mismo usuario y clave en los dos celulares para ver y anotar todo juntos.',
         hasAlt: !this.cloud.builtin, altTxt: 'Usar otro proyecto de Supabase', alt: () => this.resetCloud() });
     }
     if (stage === 'enroll') {
