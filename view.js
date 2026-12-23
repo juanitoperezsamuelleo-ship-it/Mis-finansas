@@ -1,3 +1,4 @@
+import marea from './marea.js';
 export default function view(v, html) {
   return html`<div class=${v.appCls}>
 ${(v.isNb) ? html`
@@ -990,6 +991,7 @@ ${(v.splashOn) ? html`
 ` : null}
 </div>
 ` : null}
+${(v.isMr) ? marea(v, html) : null}
 ${(v.panelOn) ? html`
   <div class="ap-scrim" onClick=${v.closePanel}></div>
   <div class="ap tall" role="dialog" aria-label="Ajustes">

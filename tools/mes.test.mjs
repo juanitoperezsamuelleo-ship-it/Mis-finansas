@@ -1,0 +1,15 @@
+import assert from 'node:assert';import fs from 'fs';
+import * as M from '../mes.js';
+const D={perfil:{nombre:'P'},personas:['Patrick','Natalia'],movs:[{id:'i',tipo:'ingreso',sub:'salario',monto:100,fecha:'2026-12-05'}],creditos:[{id:'c',name:'Moto',inicio:'2026-06'}],tarjetas:[{id:'t',nombre:'V',pago:10}],fijos:[{id:'f',nombre:'Arriendo',tipo:'vivienda',monto:900,dia:5}]};
+const calc={credito:()=>({n:12,k:6,saldo:600,cuota:100,cargos:10,endTxt:'jun 2027'}),tarjeta:()=>({pagoMes:50,falta:50,pagadoPeriodo:0,used:500})};
+let n=0;const uid=()=>'u'+n++,hoy=new Date(2026,11,23);
+assert.equal(M.sueldosMes(D,'2026-12')[0].q1,100);
+M.ponerSueldo(D,'2026-12','Natalia',{q1:2000,q2:1500,extra:300},hoy,uid);
+M.ponerSueldo(D,'2026-12','Patrick',{q1:2500,q2:0,extra:0},hoy,uid);
+let s=M.sueldosMes(D,'2026-12');assert.deepEqual(s.map(x=>[x.q1,x.q2,x.extra]),[[2500,0,0],[2000,1500,300]]);
+M.ponerSueldo(D,'2026-12','Natalia',{q1:2000,q2:1500,extra:100},hoy,uid);
+assert.equal(M.sueldosMes(D,'2026-12')[1].extra,100);
+let r=M.resumenMes(D,hoy,6100,calc);assert.equal(r.porPagar,900+110+50);assert.equal(r.puede,6100-1060);
+D.movs.push({id:'p',tipo:'gasto',cat:'hogar',monto:950,fecha:'2026-12-23',fijoId:'f',fijoMes:'2026-12'},{id:'k',tipo:'gasto',cat:'tarjeta',tarjetaId:'t',monto:5000,fecha:'2026-12-20'},{id:'a',tipo:'aporte',monto:400,fecha:'2026-12-20'},{id:'d',tipo:'gasto',cat:'diario',monto:190,fecha:'2026-12-22'});
+r=M.resumenMes(D,hoy,6100,calc);assert.equal(r.salio,1140);assert.equal(r.porPagar,160);assert.equal(r.diario,27);assert.equal(r.estimado,216);assert.equal(r.puede,6100-1140-160-216);assert.equal(r.queda,r.puede-400);
+assert.equal(M.deudas(D,hoy,calc).total,1100);console.log('cuentas ok');

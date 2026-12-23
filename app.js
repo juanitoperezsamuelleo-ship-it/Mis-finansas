@@ -1,6 +1,7 @@
 import { h, render, Component } from './vendor/preact.mjs';
 import htm from './vendor/htm.mjs';
 import view from './view.js';
+import { mesDe, personasDe, duenoDe, sueldosMes, ponerSueldo, pagosMes, resumenMes, deudas, TIPOS_FIJO } from './mes.js';
 import { lock, passCheck } from './security.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 const html = htm.bind(h);
@@ -41,9 +42,12 @@ function cardCalc(t, movs, today) {
     pendiente += x.monto - cuota * fact;
     return { x, n, cuota, fact, falta: x.monto - cuota * fact };
   });
+  pagoMes += Math.min(t.cuotaIni || 0, t.usadoInicial || 0); proximo += Math.min(t.cuotaIni || 0, t.usadoInicial || 0);
   const pagadoPeriodo = pagos.filter((p) => p.fecha > lc).reduce((a, p) => a + p.monto, 0);
   const used = Math.max(0, (t.usadoInicial || 0) + compras.reduce((a, x) => a + x.monto, 0) - pagos.reduce((a, p) => a + p.monto, 0));
-  return { lc, nc, pagoMes, proximo, pagadoPeriodo, falta: Math.max(0, pagoMes - pagadoPeriodo), used, pendiente, dif, compras, pagos };
+  // cuotas que faltan: la compra más larga o lo que tome acabar la deuda anterior
+  const faltanC = Math.max(0, ...dif.map((o) => o.n - o.fact), t.cuotaIni > 0 && used > 0 ? Math.ceil(Math.min(t.usadoInicial || 0, used) / t.cuotaIni) : 0);
+  return { lc, nc, pagoMes, proximo, pagadoPeriodo, falta: Math.min(used, Math.max(0, pagoMes - pagadoPeriodo)), used, pendiente, dif, compras, pagos, faltanC: used > 0 ? faltanC : 0 };
 }
 function nextDayOfMonth(day, from) {
   if (!day) return null;
@@ -62,17 +66,18 @@ const qLabel = (k) => { const [a, b] = qBounds(k); return a.getDate() + '–' + 
 const qPrev = (k) => { const [y, m, h] = k.split('-').map(Number); if (h === 2) return y + '-' + pad(m) + '-1'; const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y; return py + '-' + pad(pm) + '-2'; };
 const ISUB = { salario: 'Salario', extra: 'Extras y recargos', otro: 'Otros ingresos' };
 function blank() {
-  return { v: 1, updatedAt: 0, perfil: { nombre: '', ingresoQuincena: 0 }, movs: [], tarjetas: [], vehiculos: [], cerditos: [], creditos: [], controles: [], personas: [], plan: 'bal', prefs: { look: null, theme: 'auto' }, onboarded: false };
+  return { v: 1, updatedAt: 0, perfil: { nombre: '', ingresoQuincena: 0 }, movs: [], tarjetas: [], vehiculos: [], cerditos: [], creditos: [], controles: [], fijos: [], personas: [], plan: 'bal', prefs: { look: 'mr', theme: 'auto', m1: 1 }, onboarded: false };
 }
 function normalize(d) {
   const b = blank(); d = d && typeof d === 'object' ? d : {};
   const o = Object.assign(b, d);
   o.perfil = Object.assign(blank().perfil, d.perfil || {});
-  o.prefs = Object.assign(blank().prefs, d.prefs || {});
-  ['movs', 'tarjetas', 'vehiculos', 'cerditos', 'creditos', 'controles', 'personas'].forEach((k) => { if (!Array.isArray(o[k])) o[k] = []; });
+  o.prefs = Object.assign(blank().prefs, { m1: 0 }, d.prefs || {});
+  if (!o.prefs.m1) Object.assign(o.prefs, { look: 'mr', theme: 'auto', m1: 1 }); // estrena una vez el estilo Marea; después manda lo que elija la persona
+  ['movs', 'tarjetas', 'vehiculos', 'cerditos', 'creditos', 'controles', 'fijos', 'personas'].forEach((k) => { if (!Array.isArray(o[k])) o[k] = []; });
   return o;
 }
-const ARR = ['movs', 'tarjetas', 'vehiculos', 'cerditos', 'creditos', 'controles'], SCAL = ['perfil', 'plan', 'metaMensual', 'onboarded', 'personas'];
+const ARR = ['movs', 'tarjetas', 'vehiculos', 'cerditos', 'creditos', 'controles', 'fijos'], SCAL = ['perfil', 'plan', 'metaMensual', 'onboarded', 'personas'];
 const strip = (o) => { const c = Object.assign({}, o); delete c._u; return JSON.stringify(c); };
 function stampDoc(prev, d, por) {
   const now = Date.now(); d.del = Object.assign({}, prev.del || {});
@@ -131,7 +136,12 @@ const CFG = {
     cat: ['#ffc94d', '#6fa8ff', '#3cc59a', '#b79cff'], pig: ['#6fa8ff', '#3cc59a', '#ffc94d', '#ff6f91'], cred: ['#ff6f91', '#6fa8ff', '#3cc59a', '#ffc94d'],
     catW: 'rel', bar: [122, 8], vPre: 'none', planD: { con: '10%', bal: '20%', amb: '30%', custom: 'Tú eliges' }, tjBg: [''], tjSolid: ['#6fa8ff', '#b79cff', '#3cc59a'] }
 };
+CFG.mr = { splash: [1500, 2050], periods: ['Quincena', 'Mes', 'Año'], subs: ['Todo', 'Tarjetas', 'Vehículo'],
+  cat: ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'], pig: ['var(--c1)', 'var(--c4)', 'var(--c2)', 'var(--c3)'], cred: ['var(--c1)', 'var(--c4)', 'var(--c2)', 'var(--c3)'],
+  catW: 'pct', bar: [120, 6], vPre: 'minus', planD: { con: '10%', bal: '20%', amb: '30%', custom: 'Tú eliges' }, tjBg: [''], tjSolid: [''] };
 const LOOKS = [
+  { id: 'mr', name: 'Marea', desc: 'Suave de día, calma de noche', font: "'Manrope', sans-serif", weight: 800, fstyle: 'normal', rad: '50%',
+    dark: { bg: '#15171a', fg: '#eef2f3', edge: '#24272b', a: ['#35dcc8', '#6fb1ff', '#f3b95f'] }, light: { bg: '#dfe8f1', fg: '#24324a', edge: '#c9d6e4', a: ['#ee6545', '#2fb8a8', '#f5b63f'] } },
   { id: 'nb', name: 'Nimbo', desc: 'Vidrio y luz', font: "'Sora', sans-serif", weight: 600, fstyle: 'normal', rad: '50%',
     dark: { bg: '#06070c', fg: '#eef1ff', edge: 'rgba(255,255,255,.12)', a: ['#7cf3ff', '#b69cff', '#ff9ecf'] }, light: { bg: '#eef0f7', fg: '#12142a', edge: 'rgba(18,20,42,.1)', a: ['#0a8fb0', '#6d4dff', '#d63f86'] } },
   { id: 'vt', name: 'Volt', desc: 'Bento audaz', font: "'Unbounded', sans-serif", weight: 800, fstyle: 'normal', rad: '3px',
@@ -204,6 +214,8 @@ class App extends Component {
       if (lock.enabled() && this.dek && !this.state.locked && Date.now() - (this.hiddenAt || Date.now()) > 60000) return this.relock();
       if (!this.state.locked) this.pull();
     });
+    this.wasDark = this.isDark();
+    setInterval(() => { if (this.isDark() !== this.wasDark) { this.wasDark = this.isDark(); this.forceUpdate(); } }, 60000);
     if (this.state.locked) this.lockPrompt(); else { this.initCloud(); this.boot(); }
   }
   /* ---------- bloqueo ---------- */
@@ -246,8 +258,8 @@ class App extends Component {
     if (this.dek) lock.save(this.dek, d).catch(() => {});
     else if (!lock.enabled()) saveLocal(d);
   }
-  look() { return CFG[this.state.data.prefs.look] ? this.state.data.prefs.look : 'nb'; }
-  isDark() { const t = this.state.data.prefs.theme; return t === 'dark' || (t === 'auto' && this.state.sysDark); }
+  look() { return CFG[this.state.data.prefs.look] ? this.state.data.prefs.look : 'mr'; }
+  isDark() { const t = this.state.data.prefs.theme; return t === 'dark' || (t === 'auto' && (this.state.sysDark || new Date().getHours() >= 18 || new Date().getHours() < 6)); }
   boot() {
     this.booted = true;
     const c = CFG[this.look()];
@@ -400,14 +412,29 @@ class App extends Component {
     const P = this.state.data.perfil;
     return {
       perfil: { nombre: P.nombre, ingresoQuincena: P.ingresoQuincena ? String(P.ingresoQuincena) : '' },
-      tarjetas: { nombre: '', ult4: '', cupo: '', usadoInicial: '', corte: '', pago: '' },
+      tarjetas: { nombre: '', ult4: '', cupo: '', usadoInicial: '', cuotaIni: '', corte: '', pago: '' },
       vehiculos: { nombre: '', tipo: 'moto', km: '', aceiteKm: '', aceiteCada: '', soat: '' },
       cerditos: { nombre: '', meta: '', inicial: '', fecha: '' },
-      creditos: {}, pareja: (() => { const D = this.state.data, P = D.personas || []; return { p1: P[0] || this.myNameUser() || D.perfil.nombre || '', p2: P[1] || '', quien: D.prefs.quien || '' }; })(), controles: { nombre: '', cat: 'todo', limite: '', quien: 'todos', periodo: 'm' }, datos: {}, ahorro: { monto: '', destino: '', nota: '' }, meta: { metaMensual: this.state.data.metaMensual ? String(this.state.data.metaMensual) : '' }, seguridad: { pin: '', pin2: '', pinOld: '' },
+      creditos: {}, pareja: (() => {
+        const D = this.state.data, P = D.personas || [], h = this.state.home || {}, yo = this.myNameUser(), otro = h.role === 'member' ? D.perfil.nombre : ((h.members || [])[0] || {}).nombre;
+        const L = P.length ? P : [yo, otro].filter(Boolean).length ? [yo, otro].filter(Boolean) : [D.perfil.nombre];
+        return { p1: L[0] || '', p2: L[1] || '', quien: D.prefs.quien || (L.includes(yo) ? yo : '') };
+      })(), fijos: { nombre: '', tipo: 'vivienda', monto: '', dia: '', quien: 'todos' }, sueldos: this.sueldoForm(mesDe(new Date())), pagarFijo: {}, controles: { nombre: '', cat: 'todo', limite: '', quien: 'todos', periodo: 'm' }, datos: {}, ahorro: { monto: '', destino: '', nota: '' }, meta: { metaMensual: this.state.data.metaMensual ? String(this.state.data.metaMensual) : '' }, seguridad: { pin: '', pin2: '', pinOld: '' },
       ingresos: this.incForm(qk(iso(new Date())))
     }[kind];
   }
   incForm(k) { const q = this.qIncome(k), S = (x) => (x > 0 ? String(x) : ''); return { q: k, salario: S(q.by.salario), extra: S(q.by.extra), otro: S(q.by.otro) }; }
+  sueldoForm(mk) {
+    const S = (x) => (x > 0 ? String(x) : ''), o = { mk };
+    sueldosMes(this.state.data, mk).forEach((p, i) => { o['q1_' + i] = S(p.q1); o['q2_' + i] = S(p.q2); o['ex_' + i] = S(p.extra); });
+    return o;
+  }
+  /* ---------- pagos del mes ---------- */
+  openPago(p) {
+    if (p.clase === 'credito') return this.openCr(p.id, 'cuota');
+    if (p.clase === 'tarjeta') return this.openTj(p.id);
+    this.openEd('pagarFijo', { fijoId: p.id, form: { monto: String(p.monto || ''), fecha: iso(new Date()) } });
+  }
   setEdF(k, v) { const ed = this.state.ed; this.setState({ ed: Object.assign({}, ed, { form: Object.assign({}, ed.form, { [k]: v }), err: '' }) }); }
   edSave() {
     const ed = this.state.ed, f = ed.form, k = ed.kind;
@@ -429,8 +456,31 @@ class App extends Component {
       const names = [f.p1, f.p2].map((x) => String(x || '').trim()).filter(Boolean);
       if (!names.length) return err('Escribe al menos un nombre.');
       if (!f.quien || !names.includes(f.quien)) return err('Toca quién usa este celular.');
-      this.mut((d) => { d.personas = names; d.prefs = Object.assign({}, d.prefs, { quien: f.quien }); });
+      const antes = this.state.data.personas || [], cam = {};
+      if (antes.length === names.length) antes.forEach((n, i) => { if (n !== names[i] && !names.includes(n)) cam[n] = names[i]; });
+      this.mut((d) => {
+        if (Object.keys(cam).length) { d.movs.forEach((x) => { if (cam[x.de]) x.de = cam[x.de]; if (cam[x.por]) x.por = cam[x.por]; }); d.controles.concat(d.fijos).forEach((x) => { if (cam[x.quien]) x.quien = cam[x.quien]; }); }
+        d.personas = names; d.prefs = Object.assign({}, d.prefs, { quien: f.quien }); });
       return this.setState({ ed: null });
+    }
+    if (k === 'fijos') {
+      if (!f.nombre.trim()) return err('Escribe qué pagan, por ejemplo "Arriendo".');
+      if (!(num(f.monto) > 0)) return err('Escribe cuánto vale al mes.');
+      const item = { nombre: f.nombre.trim(), tipo: f.tipo, monto: num(f.monto), dia: Math.min(31, Math.round(num(f.dia))), quien: f.quien || 'todos' }, id = ed.editId;
+      this.mut((d) => { if (id) d.fijos = d.fijos.map((o) => (o.id === id ? Object.assign({}, o, item) : o)); else d.fijos.push(Object.assign({ id: uid() }, item)); });
+      return this.setState({ ed: Object.assign({}, ed, { editId: null, form: this.edDefaults(k), err: '', ok: item.nombre + ' guardado.' }) });
+    }
+    if (k === 'pagarFijo') {
+      const x = this.state.data.fijos.find((o) => o.id === ed.fijoId), mk = mesDe(new Date()); if (!x) return this.setState({ ed: null });
+      if (!(num(f.monto) > 0)) return err('Escribe cuánto pagaron.');
+      const fecha = f.fecha || iso(new Date());
+      this.mut((d) => { d.movs = d.movs.filter((m) => !(m.fijoId === x.id && m.fijoMes === mk)); d.movs.push({ id: uid(), fecha, ts: Date.now(), tipo: 'gasto', cat: 'hogar', monto: num(f.monto), nota: x.nombre, fijoId: x.id, fijoMes: mk }); }, { recount: true });
+      this.setState({ ed: null }); return this.toast();
+    }
+    if (k === 'sueldos') {
+      const P = personasDe(this.state.data);
+      this.mut((d) => P.forEach((n, i) => ponerSueldo(d, f.mk, n, { q1: num(f['q1_' + i]), q2: num(f['q2_' + i]), extra: num(f['ex_' + i]) }, new Date(), uid)), { recount: true });
+      return this.setState({ ed: Object.assign({}, ed, { err: '', ok: 'Sueldos de ' + MESL[+f.mk.slice(5) - 1] + ' guardados.' }) });
     }
     if (k === 'controles') {
       if (!f.nombre.trim()) return err('Ponle un nombre al control, ej. "Mercado".');
@@ -464,7 +514,7 @@ class App extends Component {
     if (k === 'tarjetas') {
       if (!f.nombre.trim()) return err('Ponle un nombre a la tarjeta.');
       if (!(num(f.cupo) > 0)) return err('Escribe el cupo de la tarjeta.');
-      item = { nombre: f.nombre.trim(), ult4: String(f.ult4).replace(/\D/g, '').slice(-4), cupo: num(f.cupo), usadoInicial: num(f.usadoInicial), corte: Math.min(31, Math.max(0, Math.round(num(f.corte)))), pago: Math.min(31, Math.max(0, Math.round(num(f.pago)))) };
+      item = { nombre: f.nombre.trim(), ult4: String(f.ult4).replace(/\D/g, '').slice(-4), cupo: num(f.cupo), usadoInicial: num(f.usadoInicial), cuotaIni: num(f.cuotaIni), corte: Math.min(31, Math.max(0, Math.round(num(f.corte)))), pago: Math.min(31, Math.max(0, Math.round(num(f.pago)))) };
     }
     if (k === 'vehiculos') {
       if (!f.nombre.trim()) return err('Ponle un nombre, por ejemplo "Mi moto".');
@@ -485,8 +535,9 @@ class App extends Component {
   }
   edEdit(o) {
     const k = this.state.ed.kind, S = (x) => (x ? String(x) : '');
-    const form = k === 'controles' ? { nombre: o.nombre, cat: o.cat || 'todo', limite: S(o.limite), quien: o.quien || 'todos', periodo: o.periodo || 'm' }
-      : k === 'tarjetas' ? { nombre: o.nombre, ult4: o.ult4 || '', cupo: S(o.cupo), usadoInicial: S(o.usadoInicial), corte: S(o.corte), pago: S(o.pago) }
+    const form = k === 'fijos' ? { nombre: o.nombre, tipo: o.tipo || 'otro', monto: S(o.monto), dia: S(o.dia), quien: o.quien || 'todos' }
+      : k === 'controles' ? { nombre: o.nombre, cat: o.cat || 'todo', limite: S(o.limite), quien: o.quien || 'todos', periodo: o.periodo || 'm' }
+      : k === 'tarjetas' ? { nombre: o.nombre, ult4: o.ult4 || '', cupo: S(o.cupo), usadoInicial: S(o.usadoInicial), cuotaIni: S(o.cuotaIni), corte: S(o.corte), pago: S(o.pago) }
       : k === 'vehiculos' ? { nombre: o.nombre, tipo: o.tipo || 'moto', km: S(o.km), aceiteKm: S(o.aceiteKm), aceiteCada: S(o.aceiteCada), soat: o.soat || '' }
       : { nombre: o.nombre, meta: S(o.meta), inicial: S(o.inicial), fecha: o.fecha || '' };
     this.setState({ ed: Object.assign({}, this.state.ed, { editId: o.id, form, err: '' }) });
@@ -715,8 +766,16 @@ class App extends Component {
   }
   secNext() { const ed = this.state.ed; if (ed && ed.welcome && ed.kind === 'seguridad') return this.openEd('datos', { welcome: true }); this.setState({ ed: null }); }
   finishWelcome() {
-    if (!this.state.data.onboarded) { this.mut((d) => { d.onboarded = true; }); this.setState({ ed: null, panel: true, welcome: true }); }
-    else this.setState({ ed: null });
+    if (!this.state.data.onboarded) this.mut((d) => { d.onboarded = true; });
+    this.setState({ ed: null });
+  }
+  askQuien() {
+    clearTimeout(this.tq);
+    this.tq = setTimeout(() => {
+      const s = this.state; if (s.locked || s.data.prefs.quien) return;
+      if (s.ed || s.sheet || s.splash || s.panel) return this.askQuien();
+      this.openEd('pareja', { firstQuien: true });
+    }, 1200);
   }
 
   /* ---------- nube (Supabase) ---------- */
@@ -731,7 +790,7 @@ class App extends Component {
       this.session = data.session;
       if (!this.session) return this.setSync({ status: 'idle' });
       this.setSync({ email: this.session.user.email });
-      try { if (await this.checkMfa()) this.pull(); } catch (e) { if (!(await this.staleSession(e))) this.setSync({ status: 'err', msg: this.errTxt(e) }); }
+      try { if (await this.checkMfa()) this.pull().then(() => this.askQuien()); } catch (e) { if (!(await this.staleSession(e))) this.setSync({ status: 'err', msg: this.errTxt(e) }); }
     });
   }
   setSync(o) { this.setState({ sync: Object.assign({}, this.state.sync, o) }); }
@@ -880,8 +939,8 @@ class App extends Component {
         }
         this.setState({ cloudForm: Object.assign({}, this.state.cloudForm, { password: '', password2: '', code: '' }) });
         this.setSync({ email: this.session.user.email });
-        if (await this.checkMfa()) await this.afterLogin();
-        return this.setState({ ed: Object.assign({}, this.state.ed, { busy: false, err: '' }) });
+        await this.checkMfa(); await this.afterLogin();
+        return this.setState({ ed: null });
       }
       if (stage === 'enroll' || stage === 'verify') {
         const code = f.code.replace(/\D/g, '');
@@ -903,7 +962,7 @@ class App extends Component {
     await this.pull();
     const ed = this.state.ed;
     if (ed && ed.welcome) { this.setState({ ed: null }); this.finishWelcome(); }
-    if (!this.state.data.prefs.quien) setTimeout(() => this.openEd('pareja', { firstQuien: true }), ed && ed.welcome ? 900 : 300);
+    this.askQuien();
   }
   authStage() {
     if (!this.sb) return 'config';
@@ -997,7 +1056,7 @@ class App extends Component {
     this.setState({ morph: { bg, out: false } });
     this.t5 = setTimeout(() => {
       this.mut((d) => { d.prefs.look = id; });
-      this.setState({ panel: false, welcome: false, shown: 0, morph: { bg, out: true } }, () => this.countTo(this.per().total, 0));
+      this.setState({ tab: 'inicio', panel: false, welcome: false, shown: 0, morph: { bg, out: true } }, () => this.countTo(this.per().total, 0));
     }, 480);
     this.t6 = setTimeout(() => this.setState({ morph: null }), 1000);
   }
@@ -1008,7 +1067,39 @@ class App extends Component {
     const c = this.cfParsed();
     if (!(c.monto > 0 && c.tasa > 0 && c.plazo > 0 && /^\d{4}-\d{2}$/.test(c.inicio))) return;
     this.mut((d) => d.creditos.push(Object.assign({ id: uid() }, c)));
-    this.setState({ cred: false, cf: this.emptyCf(), tab: 'plan' });
+    this.setState({ cred: false, cf: this.emptyCf(), tab: this.look() === 'mr' ? 'deudas' : 'plan' });
+  }
+
+  /* ---------- valores del estilo Marea ---------- */
+  mrVals(credx, cards, meta) {
+    const s = this.state, D = s.data, now = new Date(), f = (n) => fmt(n).replace(' ', '\u00a0'), calc = { credito: credCalc, tarjeta: cardCalc }, P = personasDe(D), mk = mesDe(now), mes = MESL[now.getMonth()];
+    const im = this.per('m'), R = resumenMes(D, now, im.ingreso, calc), DD = deudas(D, now, calc), neg = R.puede < 0;
+    const pago = (p) => ({ nombre: p.nombre, sub: p.tipo + (p.dia ? ' · el ' + p.dia : '') + (P.length > 1 && p.quien !== 'todos' ? ' · ' + p.quien : ''), monto: f(p.monto), cls: p.pagado ? 'ok' : (p.dia && p.dia < now.getDate() ? 'late' : ''), est: p.pagado ? 'Pagado' : (p.dia && p.dia < now.getDate() ? 'Atrasado' : (p.dia === now.getDate() ? 'Hoy' : 'Pendiente')), open: () => this.openPago(p) });
+    const pend = R.pagos.filter((p) => !p.pagado), hechos = R.pagos.length - pend.length;
+    const per = this.per(), NC = ['Diario', 'Tarjetas', 'Vehículo', 'Casa'], CL = 2 * Math.PI * 58; let ac = 0;
+    const cats = NC.map((n, i) => { const v = per.cats[i], fr = per.total > 0 ? v / per.total : 0, len = Math.max(0, fr * CL - (fr > 0 && fr < 1 ? 3 : 0)), o = { n, i, val: f(v), pct: Math.round(fr * 100) + '%', color: 'var(--c' + (i + 1) + ')', dash: len.toFixed(1) + ' ' + (CL - len).toFixed(1), off: (-ac).toFixed(1), on: s.mrCat === i, cls: s.mrCat == null ? '' : (s.mrCat === i ? 'on' : 'dim'), pick: () => this.setState({ mrCat: s.mrCat === i ? null : i }) }; ac += fr * CL; return o; });
+    const sel = s.mrCat != null ? cats[s.mrCat] : null;
+    const lim = Math.max(100000, Math.ceil(Math.max(R.puede, meta, im.ingreso * 0.3) / 50000) * 50000), metaV = s.mrMeta != null ? s.mrMeta : meta;
+    const quien = s.mrQ && P.includes(s.mrQ) ? s.mrQ : null, c = CFG.mr, movs = this.sortMovs(D.movs.filter((x) => x.fecha >= iso(per.from) && x.fecha <= iso(per.to) && (!quien || duenoDe(x, P) === quien)));
+    const grupos = []; movs.slice(0, 120).forEach((x) => { let g = grupos[grupos.length - 1]; if (!g || g.k !== x.fecha) { g = { k: x.fecha, t: x.fecha === iso(now) ? 'Hoy' : dayTxt(x.fecha), items: [], tot: 0 }; grupos.push(g); } const o = this.itemOf(x, c); o.v = (x.tipo === 'gasto' || x.monto < 0 ? '−' : x.tipo === 'ingreso' ? '+' : '') + '\u00a0' + f(Math.abs(x.monto)); o.s = o.s.split(' · ').slice(1).join(' · ') || TIPO_NAME[x.tipo]; o.dot = x.tipo === 'gasto' ? 'var(--c' + (CAT_IDX[x.cat] + 1) + ')' : 'var(--ok)'; g.items.push(o); if (x.tipo === 'gasto') g.tot += x.monto; });
+    grupos.forEach((g) => { g.tot = g.tot > 0 ? '− ' + f(g.tot) : ''; });
+    const h = now.getHours();
+    return { saludo: h < 12 ? 'Buenos días,' : h < 18 ? 'Buenas tardes,' : 'Buenas noches,', ini: (D.prefs.quien || D.perfil.nombre || '?').slice(0, 1).toUpperCase(), mes, dos: P.length > 1,
+      neg, puede: f(Math.abs(R.puede)), puedeLbl: neg ? 'Este mes ' + (P.length > 1 ? 'les' : 'te') + ' faltan' : (P.length > 1 ? 'Este mes pueden ahorrar' : 'Este mes puedes ahorrar'), sinIng: im.ingreso <= 0, ...((n) => ({ aviso: n > 0, avisoTxt: (n === 1 ? 'Una tarjeta debe' : n + ' tarjetas deben') + ' plata y no has escrito cuánto se paga al mes. Cuando lo escribas, este número baja.' }))(D.tarjetas.filter((t) => t.usadoInicial > 0 && !(t.cuotaIni > 0) && cardCalc(t, D.movs, iso(now)).used > 0).length),
+      nivel: neg || R.puede <= 0 ? 0 : Math.max(0, Math.min(100, Math.round(R.ahorrado / R.puede * 100))), ahorrado: f(R.ahorrado), queda: f(Math.max(0, R.queda)),
+      cuenta: [['Entra', '+ ' + f(R.ingreso) + (im.ingresoEst ? ' (est.)' : ''), ''], ['Ya salió', '− ' + f(R.salio), ''], ['Falta pagar', '− ' + f(R.porPagar), ''], ['Gasto diario hasta fin de mes', '− ' + f(R.estimado), R.diario > 0 ? 'A su ritmo de ' + f(R.diario) + ' por día, ' + R.resto + ' días' : 'Se calcula con los gastos diarios que anoten']].map(([l, v, n]) => ({ l, v, n })),
+      verC: !!s.mrVer, toggleC: () => this.setState({ mrVer: !s.mrVer }), verTxt: s.mrVer ? 'Ocultar cuenta' : 'Ver la cuenta',
+      sueldos: sueldosMes(D, mk).map((p) => ({ nombre: p.nombre, total: p.total > 0 ? f(p.total) : 'Sin anotar', cls: p.total > 0 ? '' : 'nada', sub: p.total <= 0 ? 'Toca para escribirlo' : (now.getDate() > 15 && !p.q2 ? 'Falta la segunda quincena' : 'Sueldo de ' + mes) })), openSueldos: () => this.openEd('sueldos'),
+      cats, dTot: sel ? sel.val : f(s.tab === 'inicio' && !s.splash ? s.shown : per.total), dLbl: sel ? sel.n : 'Gastado', perLbl: per.label,
+      pagos: R.pagos.map(pago), prox: pend.slice(0, 3).map(pago), hayPagos: R.pagos.length > 0, hayPend: pend.length > 0, nPend: pend.length, porPagar: f(R.porPagar), pagosTxt: hechos + ' de ' + R.pagos.length + ' pagados', pagosW: R.pagos.length ? Math.round(hechos / R.pagos.length * 100) : 0,
+      openFijos: () => this.openEd('fijos'), goDeudas: () => { this.go('deudas'); }, openAj: () => this.setState({ panel: true, welcome: false }),
+      deuda: f(DD.total), dTj: f(DD.tarjetas), dCr: f(DD.creditos), dTjW: DD.total > 0 ? Math.round(DD.tarjetas / DD.total * 100) : 0, sinDeuda: DD.total <= 0, finTxt: DD.fin ? 'Terminan los créditos en ' + DD.fin.txt + ' (' + DD.fin.meses + (DD.fin.meses === 1 ? ' cuota' : ' cuotas') + ')' : '',
+      tjs: D.tarjetas.map((t, i) => { const x = cardCalc(t, D.movs, iso(now)); return { nombre: t.nombre + (t.ult4 ? ' •• ' + t.ult4 : ''), used: f(x.used), cupo: f(t.cupo), w: cards[i].w, alto: cards[i].w >= 80, falta: x.falta > 0 ? 'Este mes: ' + f(x.falta) : (x.pagoMes > 0 ? 'Mes pagado' : (x.used > 0 && !(t.cuotaIni > 0) && t.usadoInicial > 0 ? 'Agrega cuánto pagas al mes' : 'Nada por pagar')), cuotas: x.faltanC > 0 ? (x.faltanC === 1 ? 'Falta 1 cuota' : 'Faltan ' + x.faltanC + ' cuotas') : '', open: () => (x.used > 0 && !(t.cuotaIni > 0) && t.usadoInicial > 0 && x.pagoMes <= 0 ? (this.openEd('tarjetas'), setTimeout(() => this.edEdit(t), 0)) : this.openTj(t.id)) }; }),
+      crs: credx.map(({ c: k, x }) => ({ nombre: k.name, saldo: f(x.saldo), cuota: f(x.cuotaTot) + '/mes', w: Math.max(0, Math.min(100, Math.round((1 - x.saldo / k.monto) * 100))), falta: x.saldo > 0 ? 'Faltan ' + (x.n - x.k) + ' cuotas · hasta ' + x.endTxt : 'Pagado', open: () => this.openCr(k.id) })),
+      personas: P.length > 1 ? [null].concat(P).map((n) => ({ label: n || 'Los dos', cls: quien === n ? 'on' : '', pick: () => this.setState({ mrQ: n }) })) : [], grupos, sinMovs: !movs.length,
+      lim, metaV, metaTxt: f(metaV), metaW: Math.min(100, Math.round(metaV / lim * 100)), limTxt: f(lim), metaIn: (e) => this.setState({ mrMeta: +e.target.value }), metaSet: (e) => { const v = +e.target.value; this.mut((d) => { d.metaMensual = v; d.plan = 'custom'; }); this.setState({ mrMeta: null }); },
+      metaMsg: metaV <= 0 ? (P.length > 1 ? 'Muevan' : 'Mueve') + ' la barra para poner una meta.' : (metaV > Math.max(0, R.puede) ? 'Es ' + f(metaV - Math.max(0, R.puede)) + ' más de lo que alcanza este mes.' : 'Alcanza, y ' + (P.length > 1 ? 'les' : 'te') + ' quedan ' + f(R.puede - metaV) + ' libres.'), metaMal: metaV > Math.max(0, R.puede),
+      metaPct: metaV > 0 ? Math.max(0, Math.min(100, Math.round(R.ahorrado / metaV * 100))) : 0, ahorrarFalta: f(Math.max(0, metaV - R.ahorrado)) };
   }
 
   /* ============ valores para la vista ============ */
@@ -1031,7 +1122,7 @@ class App extends Component {
     const hasPrev = p.prev > 0, delta = hasPrev ? Math.round((p.total - p.prev) / p.prev * 1000) / 10 : 0;
     const usedPct = p.ingreso > 0 ? Math.min(100, Math.round(p.total / p.ingreso * 100)) : 0;
     const tabIdx = { inicio: 0, gastos: 1, cerditos: 3, plan: 4 }[s.tab];
-    const tb = {}; ['inicio', 'gastos', 'cerditos', 'plan'].forEach((t) => { tb[t] = s.tab === t ? 'on' : ''; });
+    const tb = {}; ['inicio', 'gastos', 'cerditos', 'deudas', 'plan'].forEach((t) => { tb[t] = s.tab === t ? 'on' : ''; });
     // movimientos
     const pm = this.sortMovs(D.movs.filter((x) => x.fecha >= iso(p.from) && x.fecha <= iso(p.to)));
     const all = this.sortMovs(D.movs);
@@ -1118,10 +1209,10 @@ class App extends Component {
     const nombre = this.state.data.prefs.quien || (this.shared() && this.myName()) || D.perfil.nombre || 'hola';
     const cfM = num(s.mv.monto);
     return {
-      appCls: 'app ' + mode, themeCls: mode,
+      appCls: 'app ' + mode + ' l-' + lk, isMr: lk === 'mr', mr: lk === 'mr' ? this.mrVals(credx, cards, meta) : {}, themeCls: mode,
       isNb: lk === 'nb', isVt: lk === 'vt', isLb: lk === 'lb', isAl: lk === 'al',
       splashOn: !!s.splash, splashCls: s.splash === 'out' ? 'splash out' : 'splash',
-      isInicio: s.tab === 'inicio', isGastos: s.tab === 'gastos', isCerditos: s.tab === 'cerditos', isPlan: s.tab === 'plan',
+      isInicio: s.tab === 'inicio', isGastos: s.tab === 'gastos', isCerditos: s.tab === 'cerditos', isPlan: s.tab === 'plan', isDeudas: s.tab === 'deudas',
       tb, pillX: 'translateX(calc(' + tabIdx + ' * (100% + 8px)))',
       goInicio: () => this.go('inicio'), goGastos: () => this.go('gastos'), goCerditos: () => this.go('cerditos'), goPlan: () => this.go('plan'),
       goTarjetas: () => this.setState({ tab: 'gastos', sub: 'tarjetas' }), goVehiculo: () => this.setState({ tab: 'gastos', sub: 'vehiculo' }),
@@ -1156,9 +1247,10 @@ class App extends Component {
       toastOn: s.toast,
       panelOn: s.panel, closePanel: () => { this.setState({ panel: false, welcome: false }); }, looks, showAcc: !s.welcome,
       apTitle: s.welcome ? 'Elige tu estilo' : 'Ajustes',
-      apSub: s.welcome ? 'Tu app viene con 4 estilos y tema claro u oscuro. Cámbialo cuando quieras con el botón de paleta.' : 'Tus cuentas, la nube y la apariencia de la app.',
+      apSub: s.welcome ? 'Tu app viene con 5 estilos y tema claro u oscuro. Cámbialo cuando quieras con el botón de paleta.' : 'Tus cuentas, la nube y la apariencia de la app.',
       accRows: [
-        { label: 'Ingresos por quincena', sub: (() => { const q = this.qIncome(qk(todayIso)); return 'Esta quincena: ' + f(q.total) + (q.est ? ' (estimado)' : ''); })(), color: '#22b573', open: () => this.openEd('ingresos') },
+        { label: 'Sueldos del mes', sub: (() => { const q = this.qIncome(qk(todayIso)); return 'Esta quincena: ' + f(q.total) + (q.est ? ' (estimado)' : ''); })(), color: '#22b573', open: () => this.openEd('sueldos') },
+        { label: 'Vivienda y pagos fijos', sub: D.fijos.length ? D.fijos.length + ' · ' + f(D.fijos.reduce((a, x) => a + x.monto, 0)) + '/mes' : 'Arriendo, servicios, internet…', color: '#ee6545', open: () => this.openEd('fijos') },
         { label: 'Perfil', sub: D.perfil.nombre ? D.perfil.nombre + ' · salario estimado ' + f(D.perfil.ingresoQuincena) : 'Tu nombre y salario estimado', color: '#7a5cff', open: () => this.openEd('perfil') },
         { label: 'Tarjetas', sub: D.tarjetas.length ? D.tarjetas.length + ' registradas' : 'Ninguna todavía', color: '#6fa8ff', open: () => this.openEd('tarjetas') },
         { label: 'Vehículos', sub: vs.length ? vs.map((x) => x.nombre).join(', ') : 'Ninguno todavía', color: '#ff6b3d', open: () => this.openEd('vehiculos') },
@@ -1211,7 +1303,7 @@ class App extends Component {
     const base = { title: '', sub: '', canClose: !ed.welcome, hasList: false, listTitle: '', items: [], empty: false, emptyTxt: '', hasForm: true, formTitle: '', fields: [], hasErr: !!ed.err, err: ed.err, saveTxt: 'Guardar', saveCls: ed.busy ? 'ap-go off' : 'ap-go', save: () => this.edSave(), hasAlt: false, altTxt: '', alt: null, hasAlt2: false, alt2Txt: '', alt2: null, hasNote: false, note: '', hasQr: false, qr: '', secret: '', otpUri: '', copySecret: null, copyTxt: 'Copiar clave', hasMeter: false, meterW: 0, meterC: '', meterTxt: '', hasOk: !!ed.ok, ok: ed.ok || '', hasSave: true, hasCode: false, code: '', copyCode: null, copyCodeTxt: 'Copiar código', hasCancelEdit: !!ed.editId, cancelEdit: () => this.setState({ ed: Object.assign({}, ed, { editId: null, form: this.edDefaults(k), err: '' }) }), isDatos: false, welcome: !!ed.welcome };
     const editing = !!ed.editId;
     if (k === 'perfil') return Object.assign(base, { title: ed.welcome ? '¡Bienvenido!' : 'Perfil', sub: ed.welcome ? 'Dos datos y empezamos. Luego proteges la app, conectas la nube y eliges el estilo.' : 'Tu nombre y tu salario estimado por quincena.', formTitle: 'Tus datos',
-      fields: [fld('nombre', '¿Cómo te llamas?', { ph: 'Tu nombre', ac: 'given-name' }), money('ingresoQuincena', 'Salario estimado por quincena', { hint: 'Se usa solo en las quincenas donde no registres lo que realmente recibiste (Ajustes → Ingresos por quincena).' })], saveTxt: ed.welcome ? 'Continuar' : 'Guardar' });
+      fields: [fld('nombre', '¿Cómo te llamas?', { ph: 'Tu nombre', ac: 'given-name' }), money('ingresoQuincena', 'Salario estimado por quincena', { hint: 'Se usa solo en las quincenas donde no registres lo que realmente recibiste (Ajustes → Sueldos del mes).' })], saveTxt: ed.welcome ? 'Continuar' : 'Guardar' });
     if (k === 'ahorro') {
       const mk = iso(new Date()).slice(0, 7), list = this.sortMovs(D.movs.filter((x) => x.tipo === 'aporte' && x.fecha.slice(0, 7) === mk));
       const tot = list.reduce((a, x) => a + x.monto, 0);
@@ -1225,10 +1317,35 @@ class App extends Component {
       const names = [F.p1, F.p2].map((x) => String(x || '').trim()).filter(Boolean);
       return Object.assign(base, { title: ed.firstQuien ? '¿Quién usa este celular?' : 'Los dos en la app', canClose: true,
         sub: 'Escriban sus nombres y elijan quién usa este celular. Así cada gasto queda marcado con quién lo anotó y cada uno puede tener sus propios controles de gasto.',
-        hasNote: true, note: 'Para compartir: los dos entran con el mismo usuario y clave (Ajustes → Nube). Todo lo que anote uno le aparece al otro en segundos.',
+        hasNote: true, note: this.shared() ? 'Sus dos usuarios ya están unidos: cada uno entra con su propio usuario y clave, y los dos ven las mismas cuentas.' : 'Para compartir: entren los dos con el mismo usuario y clave (Ajustes → Nube). Lo que anote uno le aparece al otro en segundos.',
         formTitle: '', fields: [fld('p1', 'Nombre 1', { ph: 'Ej. Patrick' }), fld('p2', 'Nombre 2', { ph: 'Ej. Natalia' }),
           { id: 'ed-quien', label: '¿Quién usa este celular?', isInput: false, isChoice: true, hasHint: false, opts: names.map((n) => ({ label: n, cls: F.quien === n ? 'on' : '', pick: () => this.setEdF('quien', n) })) }],
         saveTxt: 'Guardar' });
+    }
+    if (k === 'fijos') {
+      const P = D.personas || [];
+      return Object.assign(base, { title: 'Vivienda y pagos fijos', sub: 'Arriendo o hipoteca, administración, luz, agua, gas, internet… Lo que se paga todos los meses.', hasList: true, listTitle: 'Todos los meses · ' + f(D.fijos.reduce((a, x) => a + x.monto, 0)),
+        items: D.fijos.map((x) => Object.assign({ name: x.nombre + ' · ' + f(x.monto), sub: TIPOS_FIJO[x.tipo] + (x.dia ? ' · el ' + x.dia : '') + (P.length > 1 ? ' · paga' + (x.quien === 'todos' ? 'n los dos' : ' ' + x.quien) : ''), color: '#ee6545', canEdit: true, edit: () => this.edEdit(x) }, del(x.id))),
+        empty: !D.fijos.length, emptyTxt: 'Aún no hay pagos fijos.', formTitle: editing ? 'Editar pago fijo' : 'Agregar pago fijo', saveTxt: editing ? 'Guardar cambios' : 'Agregar', hasOk: !!ed.ok, ok: ed.ok || '',
+        fields: [fld('nombre', '¿Qué pagan?', { ph: 'Ej. Arriendo, Luz, Internet' }), choice('tipo', 'Tipo', Object.entries(TIPOS_FIJO)), money('monto', 'Valor al mes', { hint: 'Si cambia cada mes (luz, agua), pon un aproximado: al pagarlo escribes el valor real.' }), fld('dia', 'Día de pago (opcional)', { numeric: true, mode: 'numeric', ph: 'Ej. 5' })]
+          .concat(P.length > 1 ? [choice('quien', '¿Quién lo paga?', [['todos', 'Los dos']].concat(P.map((n) => [n, n])))] : []) });
+    }
+    if (k === 'pagarFijo') {
+      const x = D.fijos.find((o) => o.id === ed.fijoId) || { nombre: '' }, mk = mesDe(new Date()), ya = D.movs.find((m) => m.fijoId === ed.fijoId && m.fijoMes === mk);
+      return Object.assign(base, { title: x.nombre, sub: ya ? 'Pagado el ' + dayTxt(ya.fecha) + ': ' + f(ya.monto) + '.' : 'Pago de ' + MESL[new Date().getMonth()] + '. Se anota como gasto de la casa.', formTitle: ya ? 'Corregir el pago' : 'Registrar el pago',
+        fields: [money('monto', '¿Cuánto pagaron?'), fld('fecha', 'Fecha', { type: 'date' })], saveTxt: ya ? 'Guardar cambio' : 'Marcar como pagado',
+        hasAlt: true, altTxt: 'Editar este pago fijo', alt: () => { this.openEd('fijos'); setTimeout(() => this.edEdit(x), 0); },
+        hasAlt2: !!ya, alt2Txt: 'Quitar el pago de este mes', alt2: () => { this.mut((d) => { d.movs = d.movs.filter((m) => m.id !== ya.id); }, { recount: true }); this.setState({ ed: null }); } });
+    }
+    if (k === 'sueldos') {
+      const P = personasDe(D), now = new Date(), ms = [-2, -1, 0, 1].map((n) => mesDe(new Date(now.getFullYear(), now.getMonth() + n, 1))), [yy, mm] = F.mk.split('-').map(Number), prev = mesDe(new Date(yy, mm - 2, 1));
+      const total = P.reduce((a, _, i) => a + num(F['q1_' + i]) + num(F['q2_' + i]) + num(F['ex_' + i]), 0), hayPrev = sueldosMes(D, prev).some((p) => p.q1 + p.q2 > 0);
+      const ver = (mk, form) => this.setState({ ed: Object.assign({}, this.state.ed, { form: form || this.sueldoForm(mk), err: '', ok: '' }) });
+      return Object.assign(base, { title: 'Sueldos del mes', sub: 'Escribe lo que le llega a cada uno. Déjalo vacío si todavía no ha llegado.', formTitle: (P.length > 1 ? 'Entre los dos: ' : 'Total: ') + f(total), hasOk: !!ed.ok, ok: ed.ok || '',
+        fields: [{ id: 'ed-mk', label: 'Mes', isInput: false, isChoice: true, hasHint: false, opts: ms.map((mk) => ({ label: cap(MESL[+mk.slice(5) - 1]), cls: F.mk === mk ? 'on' : '', pick: () => ver(mk) })) }]
+          .concat(...P.map((n, i) => [money('q1_' + i, n + ' · primera quincena'), money('q2_' + i, n + ' · segunda quincena'), money('ex_' + i, n + ' · extras, recargos y otros')])),
+        saveTxt: 'Guardar sueldos', hasAlt: hayPrev, altTxt: 'Copiar los sueldos de ' + MESL[+prev.slice(5) - 1],
+        alt: () => { const a = this.sueldoForm(prev), o = Object.assign({}, this.state.ed.form); P.forEach((_, i) => { o['q1_' + i] = a['q1_' + i]; o['q2_' + i] = a['q2_' + i]; }); ver(F.mk, o); } });
     }
     if (k === 'controles') {
       const P = D.personas || [], CAT = { todo: 'Todos los gastos', diario: 'Diario', tarjeta: 'Tarjeta', vehiculo: 'Vehículo', hogar: 'Hogar' };
@@ -1266,7 +1383,7 @@ class App extends Component {
     if (k === 'tarjetas') return Object.assign(base, { title: 'Tarjetas de crédito', sub: 'Lo que compres con ellas se suma a lo usado; los pagos lo restan.', hasList: true, listTitle: 'Tus tarjetas',
       items: D.tarjetas.map((t, i) => Object.assign({ name: t.nombre + (t.ult4 ? ' •• ' + t.ult4 : ''), sub: 'Usado ' + cards[i].usedTxt + ' de ' + f(t.cupo) + (t.pago ? ' · paga el ' + t.pago : ''), color: '#6fa8ff', canEdit: true, edit: () => this.edEdit(t) }, del(t.id))),
       empty: !D.tarjetas.length, emptyTxt: 'Aún no tienes tarjetas.', formTitle: editing ? 'Editar tarjeta' : 'Agregar tarjeta', saveTxt: editing ? 'Guardar cambios' : 'Agregar tarjeta',
-      fields: [fld('nombre', 'Nombre', { ph: 'Ej. Visa Oro' }), fld('ult4', 'Últimos 4 dígitos (opcional)', { numeric: true, mode: 'numeric', ph: '4821' }), money('cupo', 'Cupo total'), money('usadoInicial', 'Deuda actual en la tarjeta', { hint: 'Lo que debes hoy. Los consumos que registres se suman a esto.' }),
+      fields: [fld('nombre', 'Nombre', { ph: 'Ej. Visa Oro' }), fld('ult4', 'Últimos 4 dígitos (opcional)', { numeric: true, mode: 'numeric', ph: '4821' }), money('cupo', 'Cupo total'), money('usadoInicial', 'Deuda actual en la tarjeta', { hint: 'Lo que debes hoy. Los consumos que registres se suman a esto.' }), money('cuotaIni', '¿Cuánto pagas al mes de esa deuda?', { hint: 'Míralo en el extracto. Con esto te digo cuántas cuotas faltan y lo cuento en los pagos del mes.' }),
         fld('corte', 'Día de corte', { numeric: true, mode: 'numeric', ph: 'Ej. 28' }), fld('pago', 'Día de pago', { numeric: true, mode: 'numeric', ph: 'Ej. 12' })] });
     if (k === 'vehiculos') return Object.assign(base, { title: 'Vehículos', sub: 'Tu moto o carro: kilometraje, aceite y SOAT.', hasList: true, listTitle: 'Tus vehículos',
       items: D.vehiculos.map((v) => Object.assign({ name: v.nombre, sub: (v.tipo === 'carro' ? 'Carro' : 'Moto') + ' · ' + miles(v.km || 0) + ' km' + (v.soat ? ' · SOAT ' + dayTxt(v.soat) : ''), color: '#ff6b3d', canEdit: true, edit: () => this.edEdit(v) }, del(v.id))),
@@ -1285,16 +1402,16 @@ class App extends Component {
     const cf = this.state.cloudForm, setC = (key, clean) => (e) => this.setState({ cloudForm: Object.assign({}, this.state.cloudForm, { [key]: clean ? clean(e.target.value) : e.target.value }), ed: Object.assign({}, this.state.ed, { err: '' }) });
     const cfld = (id, label, o) => Object.assign({ id: 'cl-' + id, label, isInput: true, isChoice: false, type: 'text', mode: 'text', ph: '', value: cf[id], ac: 'off', hasHint: false, hint: '', set: setC(id, o && o.clean) }, o || {}, o && o.hint ? { hasHint: true } : {});
     const stage = this.authStage(), crear = cf.modo === 'crear';
-    const o = Object.assign(base, { title: ed.welcome ? 'Sincroniza en la nube' : 'Nube y copia de seguridad', sub: ed.welcome ? '¡Bienvenidos! Entren con su usuario y clave. Si los dos usan el mismo usuario, ven y anotan todo juntos en sus celulares.' : 'Tus datos siempre se guardan en el teléfono; la nube es la copia sincronizada y protegida.', isDatos: true });
+    const o = Object.assign(base, { title: ed.welcome ? 'Hola, entra a tu cuenta' : 'Nube y copia de seguridad', sub: ed.welcome ? 'Entra con tu usuario y tu clave. Nada más: sin códigos.' : 'Tus datos siempre se guardan en el teléfono; la nube es la copia sincronizada y protegida.', isDatos: true });
     if (stage === 'config') return Object.assign(o, { formTitle: 'Conectar Supabase (avanzado)', fields: [cfld('url', 'Project URL', { type: 'url', mode: 'url', ph: 'https://xxxx.supabase.co' }), cfld('key', 'Clave anon / publishable', { ph: 'eyJhbGciOi… o sb_publishable_…' })], saveTxt: 'Conectar' });
     if (stage === 'login') {
       const pc = passCheck(cf.password, cf.user), colors = ['#e5484d', '#f76b15', '#f5a524', '#46a758', '#22b573'];
       const modo = { id: 'cl-modo', label: '¿Ya tienes usuario?', isInput: false, isChoice: true, hasHint: false, opts: [['entrar', 'Entrar'], ['crear', 'Crear usuario']].map(([v, l]) => ({ label: l, cls: cf.modo === v ? 'on' : '', pick: () => this.setState({ cloudForm: Object.assign({}, this.state.cloudForm, { modo: v }), ed: Object.assign({}, this.state.ed, { err: '' }) }) })) };
-      const fields = [modo, cfld('user', 'Usuario', { ph: 'ej. familia', ac: 'username', clean: (v) => v.toLowerCase().replace(/\s/g, '') }), cfld('password', 'Contraseña', { type: 'password', ph: crear ? 'Mínimo 8 caracteres' : 'Tu contraseña', ac: crear ? 'new-password' : 'current-password' })];
+      const fields = [modo, cfld('user', 'Usuario', { ph: 'ej. natalia', ac: 'username', clean: (v) => v.toLowerCase().replace(/\s/g, '') }), cfld('password', 'Contraseña', { type: 'password', ph: crear ? 'Mínimo 8 caracteres' : 'Tu contraseña', ac: crear ? 'new-password' : 'current-password' })];
       if (crear) fields.push(cfld('password2', 'Repite la contraseña', { type: 'password', ac: 'new-password' }));
       return Object.assign(o, { formTitle: crear ? 'Crear usuario' : 'Entrar', fields, saveTxt: ed.busy ? 'Un momento…' : (crear ? 'Crear usuario' : 'Entrar'),
         hasMeter: crear && cf.password.length > 0, meterW: (pc.score + 1) * 20, meterC: colors[pc.score], meterTxt: pc.ok ? 'Contraseña fuerte ✓' : 'Falta: ' + pc.missing.join(', '),
-        hasNote: true, note: crear ? 'Creen un solo usuario para los dos (ej. "familia"). Cada uno entra con ese mismo usuario y clave en su celular.' : 'Usen el mismo usuario y clave en los dos celulares para ver y anotar todo juntos.',
+        hasNote: crear, note: crear ? 'Creen un solo usuario para los dos (ej. "familia"). Cada uno entra con ese mismo usuario y clave en su celular.' : 'Usen el mismo usuario y clave en los dos celulares para ver y anotar todo juntos.',
         hasAlt: !this.cloud.builtin, altTxt: 'Usar otro proyecto de Supabase', alt: () => this.resetCloud() });
     }
     if (stage === 'enroll') {

@@ -49,3 +49,9 @@ tools/           scripts que generan view.js, app.css y sw.js
 ```
 
 No hay paso de compilación: `site/` se sirve tal cual. Después de cambiar archivos en `site/`, ejecuta `python3 tools/make_sw.py` para que los teléfonos reciban la actualización.
+
+## Diciembre 2026
+- Se entra solo con usuario y clave (sin segundo paso). Las cuentas `patrick` y `natalia` comparten las mismas finanzas por `hogar_miembros`.
+- Estilo Marea (`marea.js`, `marea.css`): claro de día, oscuro desde las 6 p. m. en automático.
+- `mes.js`: sueldos por persona, pagos del mes (vivienda y fijos, créditos, tarjetas) y cuánto se puede ahorrar. Prueba: `node tools/mes.test.mjs`.
+- `view.js` y `app.css` se editan directamente; `tools/make.py` ya no se usa. Tras cada cambio: `python3 tools/make_sw.py`.
