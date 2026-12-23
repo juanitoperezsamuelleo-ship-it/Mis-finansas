@@ -90,6 +90,11 @@ function stampDoc(prev, d, por) {
   if (SCAL.some((k) => JSON.stringify(prev[k]) !== JSON.stringify(d[k]))) d.su = now;
   return d;
 }
+/* cierre por inactividad: 15 min sin tocar la app, abierta, minimizada o cerrada */
+const INACTIVO = 15 * 60000, ACT = 'mf-act', CERR = 'mf-cerrada';
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
+const sbKeys = () => { try { return Object.keys(localStorage).filter((k) => /^sb-.*-auth-token$/.test(k)); } catch (e) { return []; } };
 const DESDE = 1798064100000; // 23 dic 2026: se empezó de cero; nada anterior vuelve a subir
 function mergeDocs(loc, rem) {
   const ep = Math.max(DESDE, loc.epoch || 0, rem.epoch || 0);
@@ -197,10 +202,15 @@ class App extends Component {
   constructor() {
     super();
     const locked = lock.enabled();
+    const act = +lsGet(ACT) || 0;
+    if (!locked && lsGet(CERR) == null && sbKeys().length && act && Date.now() - act >= INACTIVO) lsSet(CERR, '');
+    const gate = !locked && lsGet(CERR) != null;
+    if (gate) sbKeys().forEach((k) => lsSet(k, null));
+    this.act = Date.now(); if (!gate) lsSet(ACT, String(this.act));
     const data = locked ? blank() : loadLocal();
     this.cloud = SUPABASE_URL && SUPABASE_ANON_KEY ? { url: SUPABASE_URL, key: SUPABASE_ANON_KEY, builtin: true } : loadCloudCfg();
     this.state = {
-      data, locked, lockPin: '', lockMsg: '', lockErr: false, splash: locked ? false : 'in', tab: 'inicio', sub: 'diario', period: 'q', shown: 0, sysDark: this.sysDark(),
+      data, locked, gate, gUser: lsGet(CERR) || lsGet('mf-usuario') || '', gPass: '', gErr: '', gBusy: false, gMotivo: 'inactivo', lockPin: '', lockMsg: '', lockErr: false, splash: locked ? false : 'in', tab: 'inicio', sub: 'diario', period: 'q', shown: 0, sysDark: this.sysDark(),
       sheet: false, addCat: 0, mv: { monto: '', nota: '' }, mvTarget: null, mvErr: '', toast: false,
       panel: false, welcome: false, morph: null, cred: false, cf: this.emptyCf(), asist: false, asistStep: 0,
       ed: null, movSel: null, movConfirm: false, vehSel: 0, copied: false,
@@ -213,7 +223,11 @@ class App extends Component {
   componentDidMount() {
     try { this.mq = matchMedia('(prefers-color-scheme: dark)'); this.mq.addEventListener('change', (e) => this.setState({ sysDark: e.matches })); } catch (e) {}
     addEventListener('online', () => this.schedulePush(200));
+    const toco = () => { if (this.inactiva()) return; const n = Date.now(); if (n - this.act > 3000) { this.act = n; lsSet(ACT, String(n)); } };
+    ['pointerdown', 'keydown', 'input', 'scroll', 'touchmove'].forEach((e) => addEventListener(e, toco, { capture: true, passive: true }));
+    setInterval(() => this.inactiva(), 10000);
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.inactiva()) return;
       if (document.visibilityState === 'hidden') { this.hiddenAt = Date.now(); return; }
       if (lock.enabled() && this.dek && !this.state.locked && Date.now() - (this.hiddenAt || Date.now()) > 60000) return this.relock();
       if (!this.state.locked) this.pull();
@@ -221,6 +235,42 @@ class App extends Component {
     this.wasDark = this.isDark();
     setInterval(() => { if (this.isDark() !== this.wasDark) { this.wasDark = this.isDark(); this.forceUpdate(); } }, 60000);
     if (this.state.locked) this.lockPrompt(); else { this.initCloud(); this.boot(); }
+  }
+  /* ---------- cierre por inactividad ---------- */
+  inactiva() {
+    if (this.state.gate || this.state.locked) return false;
+    const last = Math.max(this.act, +lsGet(ACT) || 0); // otra ventana de la app también cuenta
+    if (Date.now() - last < INACTIVO) return false;
+    if (lock.enabled() && this.dek) { this.act = Date.now(); lsSet(ACT, String(this.act)); this.relock(); return true; }
+    if (!this.session) return false;
+    this.cerrar('inactivo'); return true;
+  }
+  async cerrar(motivo, global) {
+    clearTimeout(this.tp); clearTimeout(this.tq);
+    const u = userOf((this.session && this.session.user.email) || '');
+    lsSet(CERR, u); if (u) lsSet('mf-usuario', u);
+    this.setState({ gate: true, gUser: u, gPass: '', gErr: '', gBusy: false, gMotivo: motivo, home: null, ed: null, sheet: false, panel: false, cred: false, asist: false, movSel: null, pigSel: null, pg: null, crSel: null, cr: null, tjSel: null, tjf: null, ctlWarn: null, mv: { monto: '', nota: '' } });
+    try { if (this.sb) await this.sb.auth.signOut({ scope: global ? 'global' : 'local' }); } catch (e) {}
+    sbKeys().forEach((k) => lsSet(k, null));
+    this.session = null; this.aal2 = false; this.mfaNeed = null; this.enrollInfo = null;
+    this.setSync({ status: 'idle', email: '' });
+  }
+  async abrir() {
+    const s = this.state, u = s.gUser.trim().toLowerCase(), err = (m) => this.setState({ gErr: m, gBusy: false });
+    if (s.gBusy) return;
+    if (!u) return err('Escribe tu usuario.');
+    if (!s.gPass) return err('Escribe tu clave.');
+    if (!this.sb) return err('No se pudo cargar la conexión. Revisa tu internet y vuelve a abrir la app.');
+    this.setState({ gBusy: true, gErr: '' });
+    try {
+      const res = await this.sb.auth.signInWithPassword({ email: u + USER_DOMAIN, password: s.gPass });
+      if (res.error) return err(this.errTxt(res.error));
+      this.session = res.data.session; this.aal2 = true;
+      this.act = Date.now(); lsSet(ACT, String(this.act)); lsSet(CERR, null); lsSet('mf-usuario', u);
+      this.setSync({ email: this.session.user.email });
+      this.setState({ gate: false, gPass: '', gBusy: false, tab: 'inicio' });
+      await this.afterLogin();
+    } catch (e) { if (this.state.gate) err(this.errTxt(e)); }
   }
   /* ---------- bloqueo ---------- */
   lockPrompt() {
@@ -777,7 +827,7 @@ class App extends Component {
   askQuien() {
     clearTimeout(this.tq);
     this.tq = setTimeout(() => {
-      const s = this.state; if (s.locked || s.data.prefs.quien) return;
+      const s = this.state; if (s.locked || s.gate || s.data.prefs.quien) return;
       if (s.ed || s.sheet || s.splash || s.panel) return this.askQuien();
       this.openEd('pareja', { firstQuien: true });
     }, 1200);
@@ -800,7 +850,7 @@ class App extends Component {
   }
   setSync(o) { this.setState({ sync: Object.assign({}, this.state.sync, o) }); }
   async checkMfa() { this.aal2 = true; this.mfaNeed = null; this.forceUpdate(); return true; }
-  canSync() { return !!(this.sb && this.session && this.aal2 && !this.state.locked); }
+  canSync() { return !!(this.sb && this.session && this.aal2 && !this.state.locked && !this.state.gate); }
   shared() { const h = this.state.home; return !!(h && (h.role === 'member' || (h.members && h.members.length))); }
   myNameUser() { const u = userOf((this.session && this.session.user.email) || ''); return u && u !== 'familia' ? u.charAt(0).toUpperCase() + u.slice(1) : ''; }
   myName() { const q = this.state.data.prefs.quien; if (q) return q; const u = userOf((this.session && this.session.user.email) || ''); return u ? u.charAt(0).toUpperCase() + u.slice(1) : ''; }
@@ -992,6 +1042,7 @@ class App extends Component {
     return 'ok';
   }
   async logout(global) {
+    if (this.session && !lock.enabled()) return this.cerrar('salir', global);
     clearTimeout(this.tp);
     if (this.sb) await this.sb.auth.signOut(global ? { scope: 'global' } : undefined);
     this.session = null; this.aal2 = false; this.mfaNeed = null; this.enrollInfo = null;
@@ -1300,6 +1351,8 @@ class App extends Component {
       movOn: !!movD, movD: movD || {}, closeMov: () => this.setState({ movSel: null, movConfirm: false }),
       logoutAll: () => this.logout(true),
       pigOn: !!this.pigView(), pg: this.pigView() || {}, crOn: !!this.crView(), crv: this.crView() || {}, tjOn: !!this.tjView(), tjv: this.tjView() || {},
+      gateOn: s.gate && !s.splash, gt: { user: s.gUser, pass: s.gPass, err: s.gErr, busy: s.gBusy, txt: s.gMotivo === 'salir' ? 'Cerraste la sesión.' : 'Se cerró por 15 minutos sin usarla.',
+        setUser: (e) => this.setState({ gUser: e.target.value.toLowerCase().replace(/\s/g, ''), gErr: '' }), setPass: (e) => this.setState({ gPass: e.target.value, gErr: '' }), go: (e) => { e.preventDefault(); this.abrir(); } },
       lockOn: s.locked, lk: { title: 'Mis Finanzas', msg: s.lockMsg, msgCls: s.lockErr ? 'err' : '', hasBio: lock.hasBio(), bio: () => this.unlockBio(), olvidoTxt: s.lockOlv ? 'Toca otra vez: borra este celular y entra con tu clave' : 'Olvidé el PIN', olvido: () => { if (!this.state.lockOlv) return this.setState({ lockOlv: true }); lock.forget(); location.reload(); },
         dots: [0, 1, 2, 3, 4, 5].map((i) => ({ cls: i < s.lockPin.length ? 'on' : '' })),
         keys: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k) => ({ label: k === 'del' ? '⌫' : k, aria: k === 'del' ? 'Borrar' : (k ? 'Número ' + k : ''), cls: k === '' ? 'hide' : (k === 'del' ? 'ghost' : ''), press: () => k && this.pressKey(k) })) }

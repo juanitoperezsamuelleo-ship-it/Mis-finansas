@@ -1228,6 +1228,17 @@ ${(v.movOn) ? html`
   </div>
 ` : null}
 
+${(v.gateOn) ? html`
+  <form class="lk gt" role="dialog" aria-label="Entrar a Mis Finanzas" onSubmit=${v.gt.go}>
+    <div class="lk-logo"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="3"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg></div>
+    <div style="font-size: 24px; font-weight: 800; letter-spacing: -.5px; margin-top: 16px">Mis Finanzas</div>
+    <div class="lk-msg">${v.gt.txt}</div>
+    <div class="gt-f"><label class="ap-fl" for="gt-u">Usuario</label><input id="gt-u" class="ap-in" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" value=${v.gt.user} onInput=${v.gt.setUser} />
+      <label class="ap-fl" for="gt-p">Clave</label><input id="gt-p" class="ap-in" name="password" type="password" autocomplete="current-password" value=${v.gt.pass} onInput=${v.gt.setPass} />
+      ${v.gt.err ? html`<div class="ap-err" role="alert">${v.gt.err}</div>` : null}
+      <button type="submit" class=${"ap-go" + (v.gt.busy ? " off" : "")}>${v.gt.busy ? "Entrando…" : "Entrar"}</button></div>
+  </form>
+` : null}
 ${(v.lockOn) ? html`
   <div class="lk" role="dialog" aria-label="Desbloquear Mis Finanzas">
     <div class="lk-logo"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="3"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg></div>
