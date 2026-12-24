@@ -1492,8 +1492,7 @@ class App extends Component {
     if (stage === 'config') return Object.assign(o, { formTitle: 'Conectar Supabase (avanzado)', fields: [cfld('url', 'Project URL', { type: 'url', mode: 'url', ph: 'https://xxxx.supabase.co' }), cfld('key', 'Clave anon / publishable', { ph: 'eyJhbGciOi… o sb_publishable_…' })], saveTxt: 'Conectar' });
     if (stage === 'login') {
       const pc = passCheck(cf.password, cf.user), colors = ['#e5484d', '#f76b15', '#f5a524', '#46a758', '#22b573'];
-      const modo = { id: 'cl-modo', label: '¿Ya tienes usuario?', isInput: false, isChoice: true, hasHint: false, opts: [['entrar', 'Entrar'], ['crear', 'Crear usuario']].map(([v, l]) => ({ label: l, cls: cf.modo === v ? 'on' : '', pick: () => this.setState({ cloudForm: Object.assign({}, this.state.cloudForm, { modo: v }), ed: Object.assign({}, this.state.ed, { err: '' }) }) })) };
-      const fields = [modo, cfld('user', 'Usuario', { ph: 'ej. natalia', ac: 'username', clean: (v) => v.toLowerCase().replace(/\s/g, '') }), cfld('password', 'Contraseña', { type: 'password', ph: crear ? 'Mínimo 8 caracteres' : 'Tu contraseña', ac: crear ? 'new-password' : 'current-password' })];
+      const fields = [cfld('user', 'Usuario', { ph: 'ej. natalia', ac: 'username', clean: (v) => v.toLowerCase().replace(/\s/g, '') }), cfld('password', 'Contraseña', { type: 'password', ph: crear ? 'Mínimo 8 caracteres' : 'Tu contraseña', ac: crear ? 'new-password' : 'current-password' })];
       if (crear) fields.push(cfld('password2', 'Repite la contraseña', { type: 'password', ac: 'new-password' }));
       return Object.assign(o, { formTitle: crear ? 'Crear usuario' : 'Entrar', fields, saveTxt: ed.busy ? 'Un momento…' : (crear ? 'Crear usuario' : 'Entrar'),
         hasMeter: crear && cf.password.length > 0, meterW: (pc.score + 1) * 20, meterC: colors[pc.score], meterTxt: pc.ok ? 'Contraseña fuerte ✓' : 'Falta: ' + pc.missing.join(', '),

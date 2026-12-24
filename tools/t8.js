@@ -1,0 +1,7 @@
+const { chromium } = require('/opt/npm-tools/node_modules/playwright-core');
+(async()=>{const b=await chromium.launch(),e=[],net=[];const c=await b.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});const p=await c.newPage();p.on('pageerror',x=>e.push(x.message));p.on('request',r=>{if(!r.url().startsWith('http://localhost')&&!r.url().startsWith('data:')&&!r.url().startsWith('blob:'))net.push(r.url())});
+await p.goto('http://localhost:8766/');await p.waitForTimeout(4500);console.log((await p.innerText('[role=dialog]')).replace(/\n+/g,' / '));await p.screenshot({path:'/home/claude/work/shots/nuevo.png'});
+const bt=await p.$$eval('[role=dialog] button',x=>x.map(y=>y.innerText));const k=bt.findIndex(t=>/nube|después|sin/i.test(t));console.log(bt,k);
+await (await p.$$('[role=dialog] button'))[k].click();await p.waitForTimeout(1500);console.log('diálogos',await p.locator('[role=dialog]').count(),await p.locator('.mr-sy').innerText().catch(()=>'-'));
+await p.click('.mr-fab');await p.fill('#mr-monto','5000');await p.fill('#mr-nota','Pan');await p.click('.mr-sheet .mr-btn.go');await p.waitForTimeout(1500);await p.reload();await p.waitForTimeout(4500);
+console.log('tras recargar: entrada',await p.locator('.lk.gt').count(),'movs',await p.evaluate(()=>JSON.parse(localStorage['mf-data-v1']).movs.length),'red externa',net.length,e.join()||'sin errores');await b.close()})().catch(x=>console.log('FALLA',x.message.slice(0,300)));

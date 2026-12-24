@@ -33,3 +33,6 @@ grant select, insert, update, delete on public.finanzas to authenticated;
 -- función private.es_miembro(owner), políticas de finanzas que permiten al miembro
 -- leer/escribir la fila del dueño, y RPCs crear_invitacion() / aceptar_invitacion(code, nombre).
 -- Todo exige aal2 (verificación en dos pasos). Códigos de 8 caracteres, 24 h, un solo uso.
+
+-- Registro cerrado (dic 2026): private.mf_registro_cerrado() + trigger mf_registro_cerrado en auth.users
+-- impide crear usuarios. Para abrirlo: drop trigger mf_registro_cerrado on auth.users;
